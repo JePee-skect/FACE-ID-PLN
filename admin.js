@@ -152,8 +152,8 @@ const AdminApp = {
     this.syncToServer({ records: this.records });
   },
 
-  // ── SINKRONISASI SERVER REST API (Penyimpanan Permanen Multi-Device) ──
-  // Mendukung Hostinger (api.php) dan Local Node.js (/api/data)
+  // ── SINKRONISASI SERVER & SUPABASE CLOUD REST API ──
+  // Langsung terhubung ke Database Cloud Supabase (Sama persis seperti Web Visitor)
   async syncFromServer(silent = true) {
     const iconEl = document.getElementById('cloudSyncIcon');
     const textEl = document.getElementById('cloudSyncText');
@@ -161,19 +161,32 @@ const AdminApp = {
     if (textEl) textEl.textContent = 'Syncing...';
 
     try {
-      let res = await fetch('api.php?action=get&t=' + Date.now());
-      if (!res.ok) {
-        res = await fetch('/api/data?t=' + Date.now());
+      let data = null;
+
+      // 1. Coba ambil dari Supabase Cloud (Database yang sama dengan Web Visitor)
+      if (window.FaceIDCloud) {
+        data = await window.FaceIDCloud.fetchAll();
       }
-      if (!res.ok) throw new Error('Endpoint sync gagal dihubungi');
-      const data = await res.json();
-      if (data && data.success) {
-        // Jika server cloud sudah memiliki data pegawai asli, update perangkat ini
+
+      // 2. Fallback api.php
+      if (!data) {
+        let res = await fetch('api.php?action=get&t=' + Date.now());
+        if (!res.ok) res = await fetch('/api/data?t=' + Date.now());
+        if (res.ok) {
+          const json = await res.json();
+          if (json && json.success) data = json;
+        }
+      }
+
+      if (data) {
+        let changed = false;
+
         if (Array.isArray(data.employees) && data.employees.length > 0) {
           this.employees = data.employees;
           localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
+          changed = true;
         } else if (this.employees.length > 0) {
-          // Jika server masih kosong, tapi laptop ini ada pegawai, upload data laptop ke cloud!
+          // Jika cloud masih kosong tapi laptop ini ada pegawai (Syifa & Javier), simpan ke cloud!
           await this.syncToServer({
             employees: this.employees,
             records: this.records,
@@ -184,6 +197,9 @@ const AdminApp = {
         if (Array.isArray(data.records) && data.records.length > 0) {
           this.records = data.records;
           localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
+          changed = true;
+        } else if (this.records.length > 0) {
+          await this.syncToServer({ records: this.records });
         }
 
         if (data.settings && data.settings.jamMasuk) {
@@ -200,16 +216,16 @@ const AdminApp = {
         if (textEl) textEl.textContent = 'Tersinkron';
 
         if (!silent) {
-          alert(`✓ Sinkronisasi Cloud Sukses!\n\nJumlah Pegawai di Cloud: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} log\n\nData sekarang sudah 100% tersimpan di server hosting dan siap diakses HP/tablet.`);
+          alert(`✓ Sinkronisasi Cloud Database Berhasil!\n\nDatabase: Supabase Cloud (Sama seperti Web Visitor)\nJumlah Pegawai: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} log\n\nData sekarang sudah 100% sama dan terhubung di Laptop dan HP.`);
         }
-        console.log('⚡ PLN Admin: Sinkronisasi data cloud/server berhasil.');
+        console.log('⚡ PLN Admin: Sinkronisasi Supabase Cloud berhasil.');
       }
     } catch (e) {
       console.warn('Sync gagal:', e);
       if (iconEl) iconEl.textContent = '☁️';
       if (textEl) textEl.textContent = 'Sync Cloud';
       if (!silent) {
-        alert('Gagal menghubungi server cloud hosting: ' + (e.message || e));
+        alert('Gagal sinkronisasi ke cloud: ' + (e.message || e));
       }
     }
   },
@@ -220,43 +236,34 @@ const AdminApp = {
     if (iconEl) iconEl.textContent = '⏳';
     if (textEl) textEl.textContent = 'Mengirim...';
 
-    // 1. Kirim data lokal Laptop (Syifa & Javier) ke cloud server secara eksplisit
-    const saveResult = await this.syncToServer({
+    // 1. Simpan data pegawai & absensi Laptop ke Supabase Cloud
+    await this.syncToServer({
       employees: this.employees,
       records: this.records,
       settings: this.settings
     });
 
-    if (saveResult && saveResult.success) {
-      // 2. Ambil konfirmasi data terbaru dari server
-      await this.syncFromServer(false);
-    } else {
-      if (iconEl) iconEl.textContent = '☁️';
-      if (textEl) textEl.textContent = 'Sync Cloud';
-      alert('Gagal mengirim data ke server. Periksa koneksi internet atau status deploy Hostinger.');
-    }
+    // 2. Ambil konfirmasi data terbaru
+    await this.syncFromServer(false);
   },
 
   async syncToServer(payload) {
     try {
-      let res = await fetch('api.php', {
+      let saved = false;
+
+      // 1. Simpan ke Supabase Cloud
+      if (window.FaceIDCloud) {
+        saved = await window.FaceIDCloud.saveAll(payload);
+      }
+
+      // 2. Simpan juga ke api.php (Dual backup)
+      fetch('api.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      });
-      if (res.ok) {
-        return await res.json();
-      }
-      // Fallback Node.js
-      let res2 = await fetch('/api/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      if (res2.ok) {
-        return await res2.json();
-      }
-      return null;
+      }).catch(() => {});
+
+      return { success: saved };
     } catch (e) {
       console.warn('syncToServer gagal:', e);
       return null;

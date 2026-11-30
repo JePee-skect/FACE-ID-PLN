@@ -178,19 +178,29 @@ const App = {
     this.syncToServer({ records: this.records });
   },
 
-  // ── SINKRONISASI SERVER REST API (Penyimpanan Permanen Multi-Device) ──
-  // Mendukung Hostinger (api.php) dan Local Node.js (/api/data)
+  // ── SINKRONISASI SERVER & SUPABASE CLOUD REST API ──
+  // Langsung terhubung ke Database Cloud Supabase (Sama persis seperti Web Visitor)
   async syncFromServer() {
     try {
-      let res = await fetch('api.php?action=get&t=' + Date.now());
-      if (!res.ok) {
-        res = await fetch('/api/data?t=' + Date.now());
+      let data = null;
+
+      // 1. Coba ambil dari Supabase Cloud
+      if (window.FaceIDCloud) {
+        data = await window.FaceIDCloud.fetchAll();
       }
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data && data.success) {
+
+      // 2. Fallback api.php
+      if (!data) {
+        let res = await fetch('api.php?action=get&t=' + Date.now());
+        if (!res.ok) res = await fetch('/api/data?t=' + Date.now());
+        if (res.ok) {
+          const json = await res.json();
+          if (json && json.success) data = json;
+        }
+      }
+
+      if (data) {
         let changed = false;
-        // Jika di server cloud ada data pegawai asli (misal: Syifa & Javier), timpa data dummy lokal HP!
         if (Array.isArray(data.employees) && data.employees.length > 0) {
           this.employees = data.employees;
           localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
@@ -216,32 +226,23 @@ const App = {
         }
       }
     } catch (e) {
-      // Offline fallback: tetap bekerja menggunakan localStorage lokal
+      // Offline fallback
     }
   },
 
   async syncToServer(payload) {
     try {
-      let res = await fetch('api.php', {
+      // 1. Simpan ke Supabase Cloud
+      if (window.FaceIDCloud) {
+        await window.FaceIDCloud.saveAll(payload);
+      }
+      // 2. Dual backup api.php
+      fetch('api.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      });
-      if (res.ok) {
-        return await res.json();
-      }
-      let res2 = await fetch('/api/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      if (res2.ok) {
-        return await res2.json();
-      }
-      return null;
-    } catch (e) {
-      return null;
-    }
+      }).catch(() => {});
+    } catch (e) {}
   },
 
   // Pengaturan Jam Kerja Fleksibel
