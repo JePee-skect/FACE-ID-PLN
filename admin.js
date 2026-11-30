@@ -1025,7 +1025,7 @@ const AdminApp = {
         <table class="header-table">
           <tr>
             <td style="width: 75px; text-align: left; vertical-align: middle;">
-              <img src="pln-logo.svg" style="width: 60px; height: auto;" alt="Logo PLN" />
+              <img src="pln-logo.png" style="width: 55px; height: auto;" alt="Logo PLN" />
             </td>
             <td class="title-text" style="vertical-align: middle;">
               <h1>PT PLN (PERSERO)</h1>
