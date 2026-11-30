@@ -47,10 +47,10 @@ const App = {
     this.initAudioUnlock();
     this.syncFromServer(); // Sinkronisasi otomatis data permanen dari Server
 
-    // Auto-Sync Background di Kiosk (Setiap 5 Detik agar HP/Tablet Kiosk Selalu Fresh)
+    // Auto-Sync Real-Time Background di Kiosk (Setiap 2.5 Detik agar HP/Tablet Kiosk Selalu Fresh)
     setInterval(() => {
       this.syncFromServer();
-    }, 5000);
+    }, 2500);
 
     if (window.faceEngine) {
       window.faceEngine.init().then(() => {
@@ -84,34 +84,7 @@ const App = {
         this.employees = [];
       }
     } else {
-      // Data Awal Pegawai PLN PUSHARLIS
-      this.employees = [
-        {
-          nip: '9215088ZY',
-          name: 'Agus Pratama, S.T.',
-          department: 'Bidang Rekayasa & Fabrikasi',
-          position: 'Senior Engineer Pemeliharaan Listrik',
-          photo: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
-          faceDescriptor: null
-        },
-        {
-          nip: '9417032KY',
-          name: 'Rina Kusuma Wardhani',
-          department: 'Bidang Keuangan & SDM',
-          position: 'Supervisor Talent & Pelayanan SDM',
-          photo: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=300&q=80',
-          faceDescriptor: null
-        },
-        {
-          nip: '8913045PY',
-          name: 'Bambang Trianto',
-          department: 'Bidang K3L & Keamanan Kerja',
-          position: 'Officer K3L & Inspeksi Lapangan',
-          photo: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80',
-          faceDescriptor: null
-        }
-      ];
-      this.saveEmployees();
+      this.employees = [];
     }
 
     const savedRec = localStorage.getItem('pln_pusharlis_records');
@@ -126,27 +99,11 @@ const App = {
           seen.add(key);
           return true;
         });
-        this.saveRecords();
       } catch (e) {
         this.records = [];
       }
     } else {
-      const today = this.getTodayString();
-      this.records = [
-        {
-          id: 'rec-1',
-          nip: '9417032KY',
-          name: 'Rina Kusuma Wardhani',
-          department: 'Bidang Keuangan & SDM',
-          mode: 'IN',
-          time: '07:22:10',
-          date: today,
-          status: 'Tepat Waktu',
-          confidence: 98,
-          snapshot: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=200&q=80'
-        }
-      ];
-      this.saveRecords();
+      this.records = [];
     }
   },
 
@@ -186,38 +143,55 @@ const App = {
   // ── SINKRONISASI DATABASE SERVER ──
   async syncFromServer() {
     try {
-      let res = await fetch('sync.php?t=' + Date.now());
-      if (!res.ok) res = await fetch('api.php?t=' + Date.now());
-      if (!res.ok) res = await fetch('/api/data?t=' + Date.now());
+      const nocache = Date.now() + '_' + Math.floor(Math.random() * 100000);
+      let res = await fetch('sync.php?t=' + nocache);
+      if (!res.ok) res = await fetch('api.php?t=' + nocache);
       if (!res.ok) return;
 
       const data = await res.json();
       if (data && data.success) {
         let changed = false;
-        const hasRealServerData = Array.isArray(data.employees) && data.employees.length > 0 && data.employees[0].nip !== 'TEST-01';
 
-        if (hasRealServerData) {
-          this.employees = data.employees;
-          localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
-          changed = true;
+        if (Array.isArray(data.employees)) {
+          const sJson = JSON.stringify(data.employees);
+          const lJson = JSON.stringify(this.employees);
+          if (sJson !== lJson) {
+            this.employees = data.employees;
+            localStorage.setItem('pln_pusharlis_employees', sJson);
+            changed = true;
+          }
         }
 
-        if (Array.isArray(data.records) && data.records.length > 0) {
-          this.records = data.records;
-          localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
-          changed = true;
+        if (Array.isArray(data.records)) {
+          const sRecJson = JSON.stringify(data.records);
+          const lRecJson = JSON.stringify(this.records);
+          if (sRecJson !== lRecJson) {
+            this.records = data.records;
+            localStorage.setItem('pln_pusharlis_records', sRecJson);
+            changed = true;
+          }
         }
 
         if (data.settings && data.settings.jamMasuk) {
-          this.settings = Object.assign(this.settings, data.settings);
-          localStorage.setItem('pln_pusharlis_settings', JSON.stringify(this.settings));
-          this.updateWorkHoursUI();
+          const sSetJson = JSON.stringify(data.settings);
+          const lSetJson = JSON.stringify(this.settings);
+          if (sSetJson !== lSetJson) {
+            this.settings = Object.assign(this.settings, data.settings);
+            localStorage.setItem('pln_pusharlis_settings', JSON.stringify(this.settings));
+            this.updateWorkHoursUI();
+          }
         }
 
         if (changed) {
           this.renderStats();
           this.renderLogTable();
           console.log('⚡ PLN Kiosk: Sinkronisasi server berhasil.');
+        }
+
+        const kBadge = document.getElementById('cloudKioskBadge');
+        if (kBadge) {
+          kBadge.classList.remove('hidden');
+          kBadge.className = 'inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
         }
       }
     } catch (e) {

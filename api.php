@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
-$storageFile = __DIR__ . '/face_id_database.json';
+$storageFile = __DIR__ . '/face_id_db.json';
 
 // Inisialisasi file database mandiri jika belum ada
 if (!file_exists($storageFile)) {

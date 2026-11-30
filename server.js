@@ -74,6 +74,59 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // ── SINKRONISASI DATABASE ENGINE (sync.php & api.php & /api/) ──
+  if (reqPath === '/sync.php' || reqPath === '/api.php') {
+    const dbFilePath = path.join(ROOT_DIR, 'face_id_db.json');
+    if (req.method === 'GET') {
+      try {
+        const raw = fs.existsSync(dbFilePath) ? fs.readFileSync(dbFilePath, 'utf-8') : '{}';
+        const data = JSON.parse(raw);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({
+          success: true,
+          employees: data.employees || [],
+          records: data.records || [],
+          settings: data.settings || { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true },
+          last_updated: data.last_updated || Date.now()
+        }));
+      } catch (err) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true, employees: [], records: [], settings: {} }));
+      }
+      return;
+    }
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', chunk => body += chunk);
+      req.on('end', () => {
+        try {
+          const payload = JSON.parse(body);
+          let current = {};
+          if (fs.existsSync(dbFilePath)) {
+            try { current = JSON.parse(fs.readFileSync(dbFilePath, 'utf-8')); } catch(e) {}
+          }
+          if (payload.action === 'delete_employee' && payload.nip) {
+            current.employees = (current.employees || []).filter(e => e.nip !== payload.nip);
+          } else if (payload.action === 'clear_records') {
+            current.records = [];
+          } else {
+            if (payload.employees !== undefined) current.employees = payload.employees;
+            if (payload.records !== undefined) current.records = payload.records;
+            if (payload.settings !== undefined) current.settings = payload.settings;
+          }
+          current.last_updated = Date.now();
+          fs.writeFileSync(dbFilePath, JSON.stringify(current, null, 2), 'utf-8');
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ success: true, message: 'Data berhasil disimpan!', employeeCount: (current.employees || []).length }));
+        } catch (err) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: false, error: 'JSON invalid' }));
+        }
+      });
+      return;
+    }
+  }
+
   // ── REST API ENDPOINTS UNTUK PENYIMPANAN PERMANEN (Fitur 1) ──
   if (reqPath.startsWith('/api/')) {
     const endpoint = reqPath.replace('/api/', '');

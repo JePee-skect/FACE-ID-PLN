@@ -35,12 +35,12 @@ const AdminApp = {
     this.renderSettingsForm();
 
     // 1. Sinkronisasi Pertama Kali Saat Web Dibuka
-    this.syncFromServer();
+    this.syncFromServer(true);
 
-    // 2. Real-Time Background Auto-Sync Tanpa Pencet Tombol (Setiap 4 Detik)
+    // 2. Real-Time Background Auto-Sync Tanpa Pencet Tombol (Setiap 2.5 Detik)
     setInterval(() => {
       this.syncFromServer(true);
-    }, 4000);
+    }, 2500);
 
     if (window.faceEngine) {
       window.faceEngine.init().then(() => {
@@ -159,76 +159,91 @@ const AdminApp = {
     }
   },
 
-  saveRecords() {
-    localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
-    this.syncToServer({ records: this.records });
-  },
-
-  // ── SINKRONISASI DATABASE SERVER (LAPTOP & HP) ──
+  // ── SINKRONISASI DATABASE SERVER OTOMATIS (LAPTOP & HP) ──
   async syncFromServer(silent = true) {
-    const iconEl = document.getElementById('cloudSyncIcon');
-    const textEl = document.getElementById('cloudSyncText');
-    if (iconEl) iconEl.textContent = '⏳';
-    if (textEl) textEl.textContent = 'Syncing...';
-
     try {
-      // Panggil endpoint sync.php dengan cache buster
-      let res = await fetch('sync.php?t=' + Date.now());
+      const nocache = Date.now() + '_' + Math.floor(Math.random() * 100000);
+      let res = await fetch('sync.php?t=' + nocache);
       if (!res.ok) {
-        res = await fetch('api.php?t=' + Date.now());
+        res = await fetch('api.php?t=' + nocache);
       }
-      if (!res.ok) {
-        res = await fetch('/api/data?t=' + Date.now());
-      }
-      if (!res.ok) throw new Error('Server sync tidak merespons (Status: ' + res.status + ')');
+      if (!res.ok) throw new Error('Status: ' + res.status);
 
       const data = await res.json();
       if (data && data.success) {
-        // Cek data pegawai di server:
-        // Jika server ada data pegawai riil (selain tester/dummy), ambil dari server
-        const hasRealServerData = Array.isArray(data.employees) && data.employees.length > 0 && data.employees[0].nip !== 'TEST-01';
+        let changed = false;
 
-        if (hasRealServerData) {
-          this.employees = data.employees;
-          localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
-        } else if (this.employees.length > 0 && this.employees[0].nip !== 'TEST-01') {
-          // Jika Laptop memiliki data riil (Syifa & Javier), otomatis kirim ke server hosting!
-          await this.syncToServer({
-            employees: this.employees,
-            records: this.records,
-            settings: this.settings
-          });
+        // 1. Sinkronisasi Data Pegawai
+        if (Array.isArray(data.employees)) {
+          const sJson = JSON.stringify(data.employees);
+          const lJson = JSON.stringify(this.employees);
+          if (sJson !== lJson) {
+            this.employees = data.employees;
+            localStorage.setItem('pln_pusharlis_employees', sJson);
+            changed = true;
+          }
         }
 
-        if (Array.isArray(data.records) && data.records.length > 0) {
-          this.records = data.records;
-          localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
+        // 2. Sinkronisasi Riwayat Presensi
+        if (Array.isArray(data.records)) {
+          const sRecJson = JSON.stringify(data.records);
+          const lRecJson = JSON.stringify(this.records);
+          if (sRecJson !== lRecJson) {
+            this.records = data.records;
+            localStorage.setItem('pln_pusharlis_records', sRecJson);
+            changed = true;
+          }
         }
 
+        // 3. Sinkronisasi Pengaturan Jam Kerja
         if (data.settings && data.settings.jamMasuk) {
-          this.settings = Object.assign(this.settings, data.settings);
-          localStorage.setItem('pln_pusharlis_settings', JSON.stringify(this.settings));
-          this.renderSettingsForm();
+          const sSetJson = JSON.stringify(data.settings);
+          const lSetJson = JSON.stringify(this.settings);
+          if (sSetJson !== lSetJson) {
+            this.settings = Object.assign(this.settings, data.settings);
+            localStorage.setItem('pln_pusharlis_settings', JSON.stringify(this.settings));
+            this.renderSettingsForm();
+          }
         }
 
-        this.renderStats();
-        this.renderEmployeesTable();
-        this.renderRecordsTable();
+        if (changed) {
+          this.renderStats();
+          this.renderEmployeesTable();
+          this.renderRecordsTable();
+        }
 
-        if (iconEl) iconEl.textContent = '☁️✓';
-        if (textEl) textEl.textContent = 'Tersinkron';
+        this.updateSyncBadge(true);
 
         if (!silent) {
-          alert(`✓ Sinkronisasi Cloud Berhasil!\n\nJumlah Pegawai di Server: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} log\n\nData sekarang sudah tersimpan di server hosting dan siap diakses dari HP.`);
+          alert(`✓ Terhubung ke Server Hosting!\n\nJumlah Pegawai: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} data\n\nSemua perubahan di laptop langsung tersinkron ke HP secara otomatis.`);
         }
-        console.log('⚡ PLN Admin: Sinkronisasi server berhasil.');
       }
     } catch (e) {
       console.warn('Sync gagal:', e);
-      if (iconEl) iconEl.textContent = '☁️';
-      if (textEl) textEl.textContent = 'Sync Cloud';
+      this.updateSyncBadge(false);
       if (!silent) {
         alert('Gagal menghubungi server hosting: ' + (e.message || e));
+      }
+    }
+  },
+
+  updateSyncBadge(isOnline) {
+    const iconEl = document.getElementById('cloudSyncIcon');
+    const textEl = document.getElementById('cloudSyncText');
+    const btnEl = document.getElementById('btnCloudSync');
+    if (!iconEl || !textEl) return;
+
+    if (isOnline) {
+      iconEl.textContent = '🟢';
+      textEl.textContent = 'Cloud Terhubung (Auto-Sync)';
+      if (btnEl) {
+        btnEl.className = 'px-3 py-2 rounded-xl bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-300 font-bold text-xs border border-emerald-500/40 transition-all flex items-center space-x-1.5 shadow-sm';
+      }
+    } else {
+      iconEl.textContent = '🟠';
+      textEl.textContent = 'Mencoba Terhubung...';
+      if (btnEl) {
+        btnEl.className = 'px-3 py-2 rounded-xl bg-amber-950/70 hover:bg-amber-900/80 text-amber-300 font-bold text-xs border border-amber-500/40 transition-all flex items-center space-x-1.5 shadow-sm';
       }
     }
   },
@@ -237,23 +252,8 @@ const AdminApp = {
     const iconEl = document.getElementById('cloudSyncIcon');
     const textEl = document.getElementById('cloudSyncText');
     if (iconEl) iconEl.textContent = '⏳';
-    if (textEl) textEl.textContent = 'Mengirim...';
-
-    // Kirim data laptop (Syifa & Javier) ke file database server hosting
-    const saveRes = await this.syncToServer({
-      employees: this.employees,
-      records: this.records,
-      settings: this.settings
-    });
-
-    if (saveRes && saveRes.success) {
-      // Ambil kembali data yang terverifikasi
-      await this.syncFromServer(false);
-    } else {
-      if (iconEl) iconEl.textContent = '☁️';
-      if (textEl) textEl.textContent = 'Sync Cloud';
-      alert('Gagal mengirim data ke server. Pastikan file sync.php sudah ter-deploy di Hostinger.');
-    }
+    if (textEl) textEl.textContent = 'Memeriksa Server...';
+    await this.syncFromServer(false);
   },
 
   async syncToServer(payload) {
@@ -264,7 +264,9 @@ const AdminApp = {
         body: JSON.stringify(payload)
       });
       if (res.ok) {
-        return await res.json();
+        const json = await res.json();
+        this.updateSyncBadge(true);
+        return json;
       }
       let res2 = await fetch('api.php', {
         method: 'POST',
@@ -272,10 +274,13 @@ const AdminApp = {
         body: JSON.stringify(payload)
       });
       if (res2.ok) {
-        return await res2.json();
+        const json = await res2.json();
+        this.updateSyncBadge(true);
+        return json;
       }
       return null;
     } catch (e) {
+      this.updateSyncBadge(false);
       return null;
     }
   },
