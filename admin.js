@@ -26,6 +26,7 @@ const AdminApp = {
   init() {
     this.checkAuth();
     this.loadStorage();
+    this.refreshDescriptorsFromPhotos();
     this.initClock();
     this.renderStats();
     this.renderEmployeesTable();
@@ -116,6 +117,30 @@ const AdminApp = {
 
   saveEmployees() {
     localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
+  },
+
+  // Auto-Regenerasi Deskriptor LBP v4.0 dari Foto Wajah Pegawai Tersimpan
+  refreshDescriptorsFromPhotos() {
+    for (const emp of this.employees) {
+      if (emp.photo && (!emp.descVersion || emp.descVersion < 4)) {
+        try {
+          const img = new Image();
+          img.onload = () => {
+            if (window.faceEngine && window.faceEngine.extractDescriptorFromImage) {
+              const newDesc = window.faceEngine.extractDescriptorFromImage(img);
+              if (newDesc && newDesc.length === 128) {
+                emp.faceDescriptor = newDesc;
+                emp.descVersion = 4;
+                this.saveEmployees();
+                this.renderEmployeesTable();
+                console.log(`⚡ PLN Admin: Deskriptor LBP v4.0 berhasil diregenerasi untuk ${emp.name}`);
+              }
+            }
+          };
+          img.src = emp.photo;
+        } catch (err) {}
+      }
+    }
   },
 
   saveRecords() {
@@ -460,7 +485,8 @@ const AdminApp = {
       department: 'PLN PUSHARLIS',
       position: 'Pegawai',
       photo: this.tempPhoto,
-      faceDescriptor: this.tempDescriptor
+      faceDescriptor: this.tempDescriptor,
+      descVersion: 4
     };
 
     this.employees.unshift(newEmp);

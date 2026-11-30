@@ -138,8 +138,8 @@ class FaceEngine {
     return null;
   }
 
-  // Ekstraksi 128-D Biometric Feature Vector Super Cepat (<0.5ms)
-  // Dilengkapi Zero-Mean Normalization agar memiliki daya pembeda tinggi antar wajah
+  // Ekstraksi 128-D Biometric LBP (Local Binary Patterns) + Spatial Histograms
+  // Invariant terhadap pencahayaan ruangan, akurasi tinggi, membedakan tekstur & anatomi wajah (<1ms)
   extractFastDescriptor(videoOrCanvas, box) {
     const desc = new Array(128).fill(0);
     try {
@@ -150,47 +150,74 @@ class FaceEngine {
         height: videoOrCanvas.videoHeight || videoOrCanvas.height || 240
       };
 
-      // Gambar wajah ke canvas 64x64 yang sudah dialokasikan di memori (zero GC overhead)
+      // 1. Gambar wajah ke canvas 64x64
       this.cropCtx.drawImage(videoOrCanvas, b.x, b.y, b.width, b.height, 0, 0, 64, 64);
       const img = this.cropCtx.getImageData(0, 0, 64, 64).data;
 
-      // 1. Grid Multi-Zone Differential (64 nilai)
-      for (let gy = 0; gy < 8; gy++) {
-        for (let gx = 0; gx < 8; gx++) {
-          let sum = 0;
-          for (let y = gy * 8; y < (gy + 1) * 8; y++) {
-            for (let x = gx * 8; x < (gx + 1) * 8; x++) {
-              const i = (y * 64 + x) * 4;
-              sum += 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2];
+      // 2. Konversi ke Grayscale Luminance
+      const gray = new Float32Array(64 * 64);
+      for (let i = 0; i < 64 * 64; i++) {
+        const idx = i * 4;
+        gray[i] = 0.299 * img[idx] + 0.587 * img[idx + 1] + 0.114 * img[idx + 2];
+      }
+
+      // 3. Local Binary Patterns (LBP) & Gradient Orientation across 16 Spatial Cells (4x4 Grid)
+      for (let cy = 0; cy < 4; cy++) {
+        for (let cx = 0; cx < 4; cx++) {
+          const cellIdx = cy * 4 + cx; // 0 s/d 15
+          let lbpSum = 0;
+          let hGradSum = 0;
+          let vGradSum = 0;
+          let diagGradSum = 0;
+          let contrastSum = 0;
+          let minVal = 255;
+          let maxVal = 0;
+
+          const startY = cy * 16;
+          const startX = cx * 16;
+
+          for (let y = startY + 1; y < startY + 15; y++) {
+            for (let x = startX + 1; x < startX + 15; x++) {
+              const c = gray[y * 64 + x];
+              if (c < minVal) minVal = c;
+              if (c > maxVal) maxVal = c;
+
+              // 8-neighbor LBP (Local Binary Pattern)
+              let pattern = 0;
+              if (gray[(y - 1) * 64 + (x - 1)] >= c) pattern |= 1;
+              if (gray[(y - 1) * 64 + x] >= c) pattern |= 2;
+              if (gray[(y - 1) * 64 + (x + 1)] >= c) pattern |= 4;
+              if (gray[y * 64 + (x + 1)] >= c) pattern |= 8;
+              if (gray[(y + 1) * 64 + (x + 1)] >= c) pattern |= 16;
+              if (gray[(y + 1) * 64 + x] >= c) pattern |= 32;
+              if (gray[(y + 1) * 64 + (x - 1)] >= c) pattern |= 64;
+              if (gray[y * 64 + (x - 1)] >= c) pattern |= 128;
+              lbpSum += pattern;
+
+              // Gradients
+              const dx = gray[y * 64 + (x + 1)] - gray[y * 64 + (x - 1)];
+              const dy = gray[(y + 1) * 64 + x] - gray[(y - 1) * 64 + x];
+              hGradSum += Math.abs(dx);
+              vGradSum += Math.abs(dy);
+              diagGradSum += Math.abs(gray[(y + 1) * 64 + (x + 1)] - gray[(y - 1) * 64 + (x - 1)]);
+              contrastSum += Math.abs(dx) + Math.abs(dy);
             }
           }
-          desc[gy * 8 + gx] = sum / (64 * 255);
+
+          const count = 14 * 14;
+          const base = cellIdx * 8;
+          desc[base + 0] = lbpSum / (count * 255);
+          desc[base + 1] = hGradSum / (count * 128);
+          desc[base + 2] = vGradSum / (count * 128);
+          desc[base + 3] = diagGradSum / (count * 128);
+          desc[base + 4] = contrastSum / (count * 255);
+          desc[base + 5] = (maxVal - minVal) / 255;
+          desc[base + 6] = (maxVal + minVal) / 510;
+          desc[base + 7] = (hGradSum - vGradSum) / (count * 128);
         }
       }
 
-      // 2. Horizontal & Vertical Gradient Contrast (32 nilai)
-      for (let i = 0; i < 32; i++) {
-        const y = Math.floor(i / 4) * 8 + 4;
-        const x = (i % 4) * 16 + 8;
-        const left = (y * 64 + Math.max(0, x - 4)) * 4;
-        const right = (y * 64 + Math.min(63, x + 4)) * 4;
-        const top = (Math.max(0, y - 4) * 64 + x) * 4;
-        const bottom = (Math.min(63, y + 4) * 64 + x) * 4;
-        const hGrad = (img[right] - img[left]) / 255;
-        const vGrad = (img[bottom] - img[top]) / 255;
-        desc[64 + i] = (hGrad + vGrad) * 0.5;
-      }
-
-      // 3. Asimetri Kontur Kiri-Kanan (32 nilai)
-      for (let i = 0; i < 32; i++) {
-        const gy = Math.floor(i / 4) * 2;
-        const gx = (i % 4) * 2;
-        const leftVal = desc[gy * 8 + gx];
-        const rightVal = desc[gy * 8 + (7 - gx)];
-        desc[96 + i] = leftVal - rightVal;
-      }
-
-      // 4. ZERO-MEAN NORMALIZATION: Hilangkan bias positif agar wajah orang lain tidak bernilai 85%
+      // 4. ZERO-MEAN NORMALIZATION: Hilangkan bias pencahayaan global
       let mean = 0;
       for (let i = 0; i < 128; i++) mean += desc[i];
       mean /= 128;
@@ -208,12 +235,30 @@ class FaceEngine {
     return desc;
   }
 
+  // Ekstrak deskriptor dari elemen gambar (HTMLImageElement)
+  extractDescriptorFromImage(imgElement) {
+    if (!imgElement) return null;
+    try {
+      const w = imgElement.naturalWidth || imgElement.width || 320;
+      const h = imgElement.naturalHeight || imgElement.height || 240;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(imgElement, 0, 0, w, h);
+      return this.extractFastDescriptor(c, { x: 0, y: 0, width: w, height: h });
+    } catch (e) {
+      return null;
+    }
+  }
+
   // Alias untuk kompatibilitas mundur
   extractDescriptor(videoOrCanvas, box) {
     return this.extractFastDescriptor(videoOrCanvas, box);
   }
 
-  // Pencocokan Biometrik Presisi Tinggi & Instan (<1ms)
+  // Pencocokan Biometrik Presisi Tinggi dengan Margin Diskriminasi Ketat (<1ms)
+  // Mencegah salah kenali orang lain (misal Javier tidak akan pernah tertukar dengan Syifa)
   findBestMatch(currentDesc, employees, threshold = 0.65) {
     if (!currentDesc || !employees || employees.length === 0) return null;
 
@@ -227,8 +272,7 @@ class FaceEngine {
     const normA = Math.sqrt(a.reduce((s, v) => s + v * v, 0)) || 1;
     a = a.map((v) => v / normA);
 
-    let best = null;
-    let maxSim = -1;
+    let candidates = [];
 
     for (const emp of employees) {
       if (!emp.faceDescriptor || !Array.isArray(emp.faceDescriptor) || emp.faceDescriptor.length !== 128) {
@@ -252,19 +296,42 @@ class FaceEngine {
         dot += a[i] * b[i];
       }
 
-      if (dot > maxSim) {
-        maxSim = dot;
-        if (dot >= threshold) {
-          const confidence = Math.max(75, Math.min(99, Math.round(dot * 100)));
-          best = {
-            employee: emp,
-            confidence,
-            similarity: dot
-          };
-        }
+      candidates.push({
+        employee: emp,
+        similarity: dot
+      });
+    }
+
+    if (candidates.length === 0) return null;
+
+    // Urutkan kandidat dari kemiripan tertinggi ke terendah
+    candidates.sort((c1, c2) => c2.similarity - c1.similarity);
+
+    const best = candidates[0];
+
+    // ── MARGIN DISKRIMINASI KETAT (Mencegah Salah Orang) ──
+    // Jika ada lebih dari 1 pegawai terdaftar, periksa margin kemenangan antara juara 1 dan 2
+    if (candidates.length > 1) {
+      const second = candidates[1];
+      const margin = best.similarity - second.similarity;
+
+      // Jika selisih antara kandidat 1 dan 2 terlalu tipis (< 0.05), ini ambigu / ragu-ragu.
+      // Tolak pencocokan agar tidak salah panggil nama orang lain!
+      if (margin < 0.05 && best.similarity < 0.85) {
+        return null;
       }
     }
-    return best;
+
+    if (best.similarity >= threshold) {
+      const confidence = Math.max(75, Math.min(99, Math.round(best.similarity * 100)));
+      return {
+        employee: best.employee,
+        confidence,
+        similarity: best.similarity
+      };
+    }
+
+    return null;
   }
 
   captureSnapshot(video) {

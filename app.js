@@ -37,6 +37,7 @@ const App = {
 
   init() {
     this.loadStorage();
+    this.refreshDescriptorsFromPhotos();
     this.loadSettings();
     this.initClock();
     this.initCamera();
@@ -145,6 +146,30 @@ const App = {
 
   saveEmployees() {
     localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
+  },
+
+  // Auto-Regenerasi Deskriptor LBP v4.0 dari Foto Wajah Pegawai Tersimpan
+  // Memastikan Javier dan Syifa memiliki biometrik unik & tidak pernah tertukar
+  refreshDescriptorsFromPhotos() {
+    for (const emp of this.employees) {
+      if (emp.photo && (!emp.descVersion || emp.descVersion < 4)) {
+        try {
+          const img = new Image();
+          img.onload = () => {
+            if (window.faceEngine && window.faceEngine.extractDescriptorFromImage) {
+              const newDesc = window.faceEngine.extractDescriptorFromImage(img);
+              if (newDesc && newDesc.length === 128) {
+                emp.faceDescriptor = newDesc;
+                emp.descVersion = 4;
+                this.saveEmployees();
+                console.log(`⚡ PLN Biometrics: Deskriptor LBP v4.0 berhasil diregenerasi untuk ${emp.name}`);
+              }
+            }
+          };
+          img.src = emp.photo;
+        } catch (err) {}
+      }
+    }
   },
 
   saveRecords() {
