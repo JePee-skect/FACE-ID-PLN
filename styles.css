@@ -1,4 +1,9 @@
-/* PLN PUSHARLIS Face ID - Custom Styling & Electrical Biometric Animations */
+/* Peningkatan Kejernihan Video Kamera (HD Sharpness & Contrast) */
+#scannerVideo {
+  filter: contrast(1.08) brightness(1.04) saturate(1.05);
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: crisp-edges;
+}
 
 :root {
   --pln-blue: #007799;

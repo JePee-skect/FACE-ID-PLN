@@ -331,8 +331,34 @@ const App = {
       return;
     }
 
+    // Prioritaskan Resolusi Full HD (1080p) / 4K dan High Frame Rate (90 - 120 FPS)
     const tryConstraints = [
-      { video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false },
+      {
+        video: {
+          width: { ideal: 1920, min: 1280 },
+          height: { ideal: 1080, min: 720 },
+          frameRate: { ideal: 120, min: 60 },
+          facingMode: 'user'
+        },
+        audio: false
+      },
+      {
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 90, min: 60 },
+          facingMode: 'user'
+        },
+        audio: false
+      },
+      {
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          facingMode: 'user'
+        },
+        audio: false
+      },
       { video: { facingMode: 'user' }, audio: false },
       { video: true, audio: false }
     ];
