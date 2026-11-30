@@ -44,7 +44,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
 
   <!-- Custom Styles -->
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col font-sans selection:bg-pln-cyan selection:text-white">
 
@@ -125,47 +125,64 @@
           <!-- Laser Scanning Line -->
           <div class="pln-scanline"></div>
 
-          <!-- Struktur Kontur Wajah Biometrik (Face Wireframe Mesh & Contour) -->
-          <div class="pln-face-target pointer-events-none">
-            <svg viewBox="0 0 240 300" class="w-[230px] h-[290px] drop-shadow-[0_0_12px_rgba(0,162,185,0.5)]">
-              <!-- Garis Luar Struktur Rahang, Pipi & Dahi (Human Face Contour) -->
-              <path d="M 120 18
-                       C 165 18, 195 40, 202 78
-                       C 208 115, 204 150, 190 190
-                       C 178 225, 155 260, 138 274
-                       C 126 282, 114 282, 102 274
-                       C 85 260, 62 225, 50 190
-                       C 36 150, 32 115, 38 78
-                       C 45 40, 75 18, 120 18 Z"
-                    fill="none" stroke="#00a2b9" stroke-width="2" stroke-dasharray="6,4" class="opacity-80"/>
+          <!-- FRAME HUD AI BIOMETRIK WAJAH (Modern Biometric Target & Mesh) -->
+          <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-15">
+            <div class="relative w-[210px] sm:w-[240px] h-[260px] sm:h-[290px] flex items-center justify-center">
+              
+              <!-- 4 Siku Frame Fokus Wajah (Focus Reticle Brackets) -->
+              <div class="absolute -top-1 -left-1 w-7 h-7 border-t-2 border-l-2 border-cyan-400 rounded-tl-lg shadow-[0_0_8px_#00a2b9]"></div>
+              <div class="absolute -top-1 -right-1 w-7 h-7 border-t-2 border-r-2 border-cyan-400 rounded-tr-lg shadow-[0_0_8px_#00a2b9]"></div>
+              <div class="absolute -bottom-1 -left-1 w-7 h-7 border-b-2 border-l-2 border-cyan-400 rounded-bl-lg shadow-[0_0_8px_#00a2b9]"></div>
+              <div class="absolute -bottom-1 -right-1 w-7 h-7 border-b-2 border-r-2 border-cyan-400 rounded-br-lg shadow-[0_0_8px_#00a2b9]"></div>
 
-              <!-- Garis Alis Kiri & Kanan -->
-              <path d="M 62 105 Q 85 95 105 102" fill="none" stroke="#00d8f6" stroke-width="2" stroke-linecap="round" class="opacity-70"/>
-              <path d="M 178 105 Q 155 95 135 102" fill="none" stroke="#00d8f6" stroke-width="2" stroke-linecap="round" class="opacity-70"/>
+              <!-- Bingkai Luar Tipis Halus -->
+              <div class="absolute inset-0 rounded-2xl border border-cyan-500/30"></div>
 
-              <!-- Kontur Target Mata Kiri & Kanan (Eye Landmarks) -->
-              <ellipse cx="84" cy="118" rx="15" ry="9" fill="none" stroke="#ffcc00" stroke-width="1.8" class="opacity-80"/>
-              <circle cx="84" cy="118" r="3" fill="#ffcc00" class="opacity-90"/>
+              <!-- SVG Struktur Geometri Biometrik AI (Wireframe Grid & Crosshair) -->
+              <svg viewBox="0 0 240 290" class="w-full h-full">
+                <!-- Garis Crosshair Sumbu Tengah Horizontal & Vertikal -->
+                <line x1="120" y1="10" x2="120" y2="40" stroke="#00a2b9" stroke-width="1.5" stroke-linecap="round" class="opacity-80"/>
+                <line x1="120" y1="250" x2="120" y2="280" stroke="#00a2b9" stroke-width="1.5" stroke-linecap="round" class="opacity-80"/>
+                <line x1="10" y1="145" x2="40" y2="145" stroke="#00a2b9" stroke-width="1.5" stroke-linecap="round" class="opacity-80"/>
+                <line x1="200" y1="145" x2="230" y2="145" stroke="#00a2b9" stroke-width="1.5" stroke-linecap="round" class="opacity-80"/>
 
-              <ellipse cx="156" cy="118" rx="15" ry="9" fill="none" stroke="#ffcc00" stroke-width="1.8" class="opacity-80"/>
-              <circle cx="156" cy="118" r="3" fill="#ffcc00" class="opacity-90"/>
+                <!-- Garis Panduan Level Mata (Eye Level Guide) -->
+                <line x1="45" y1="105" x2="195" y2="105" stroke="#ffcc00" stroke-width="1" stroke-dasharray="3,3" class="opacity-50"/>
+                
+                <!-- Target Reticle Mata Kiri & Kanan (Biometric Sensor Crosses) -->
+                <!-- Mata Kiri -->
+                <circle cx="80" cy="105" r="16" fill="none" stroke="#00d8f6" stroke-width="1.2" stroke-dasharray="2,2" class="opacity-70"/>
+                <line x1="72" y1="105" x2="88" y2="105" stroke="#ffcc00" stroke-width="1.5"/>
+                <line x1="80" y1="97" x2="80" y2="113" stroke="#ffcc00" stroke-width="1.5"/>
+                
+                <!-- Mata Kanan -->
+                <circle cx="160" cy="105" r="16" fill="none" stroke="#00d8f6" stroke-width="1.2" stroke-dasharray="2,2" class="opacity-70"/>
+                <line x1="152" y1="105" x2="168" y2="105" stroke="#ffcc00" stroke-width="1.5"/>
+                <line x1="160" y1="97" x2="160" y2="113" stroke="#ffcc00" stroke-width="1.5"/>
 
-              <!-- Kontur Hidung (Nose Bridge & Base) -->
-              <path d="M 120 110 L 120 162 L 110 172 Q 120 176 130 172 L 120 162" fill="none" stroke="#00a2b9" stroke-width="1.8" stroke-linejoin="round" class="opacity-70"/>
+                <!-- Target Geometri Struktur Hidung & Mulut (Wireframe Grid) -->
+                <polygon points="120,125 108,165 132,165" fill="none" stroke="#00a2b9" stroke-width="1.2" stroke-dasharray="2,2" class="opacity-60"/>
+                <line x1="95" y1="205" x2="145" y2="205" stroke="#00d8f6" stroke-width="1.5" stroke-linecap="round" class="opacity-70"/>
 
-              <!-- Kontur Bibir & Mulut (Mouth Outline) -->
-              <path d="M 98 210 Q 120 204 142 210 Q 120 224 98 210 Z" fill="none" stroke="#00d8f6" stroke-width="1.8" stroke-linejoin="round" class="opacity-70"/>
-              <path d="M 104 210 Q 120 216 136 210" fill="none" stroke="#00d8f6" stroke-width="1.2" class="opacity-60"/>
+                <!-- Titik-Titik Landmark Biometrik Wajah (AI Facial Landmarks) -->
+                <circle cx="120" cy="70" r="2" fill="#00d8f6" class="opacity-70"/>
+                <circle cx="65" cy="150" r="2" fill="#00a2b9" class="opacity-60"/>
+                <circle cx="175" cy="150" r="2" fill="#00a2b9" class="opacity-60"/>
+                <circle cx="85" cy="235" r="2" fill="#00a2b9" class="opacity-60"/>
+                <circle cx="155" cy="235" r="2" fill="#00a2b9" class="opacity-60"/>
+                <circle cx="120" cy="250" r="2.5" fill="#ffcc00" class="opacity-80"/>
 
-              <!-- Titik Sensor Pelacak Biometrik Dagu & Pipi -->
-              <circle cx="120" cy="256" r="2.5" fill="#ffcc00" class="opacity-70 animate-ping"/>
-              <circle cx="56" cy="160" r="2" fill="#00a2b9" class="opacity-60"/>
-              <circle cx="184" cy="160" r="2" fill="#00a2b9" class="opacity-60"/>
+                <!-- Lingkaran Pulse Sensor di Tengah -->
+                <circle cx="120" cy="145" r="6" fill="none" stroke="#ffcc00" stroke-width="1.5" class="opacity-80 animate-ping"/>
+                <circle cx="120" cy="145" r="2" fill="#ffcc00" class="opacity-90"/>
+              </svg>
 
-              <!-- Garis Penjajaran Wajah Tengah (Crosshair) -->
-              <line x1="120" y1="28" x2="120" y2="45" stroke="#ffcc00" stroke-width="1.5" stroke-linecap="round" class="opacity-60"/>
-              <line x1="120" y1="262" x2="120" y2="278" stroke="#ffcc00" stroke-width="1.5" stroke-linecap="round" class="opacity-60"/>
-            </svg>
+              <!-- Label Status HUD Kecil di Atas Frame -->
+              <div class="absolute -top-6 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-slate-950/80 border border-cyan-500/40 text-[9px] font-mono font-bold text-cyan-300 tracking-wider uppercase whitespace-nowrap shadow-sm">
+                AI FACE SENSOR • 60 FPS
+              </div>
+
+            </div>
           </div>
 
           <!-- Corner Brackets -->
