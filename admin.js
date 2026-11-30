@@ -33,6 +33,7 @@ const AdminApp = {
     this.renderEmployeesTable();
     this.renderRecordsTable();
     this.renderSettingsForm();
+    this.syncFromServer(); // Sinkronisasi otomatis data permanen dari Server
 
     if (window.faceEngine) {
       window.faceEngine.init().then(() => {
@@ -114,10 +115,12 @@ const AdminApp = {
 
   saveSettings() {
     localStorage.setItem('pln_pusharlis_settings', JSON.stringify(this.settings));
+    this.syncToServer({ settings: this.settings });
   },
 
   saveEmployees() {
     localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
+    this.syncToServer({ employees: this.employees });
   },
 
   // Auto-Regenerasi Deskriptor LBP v4.0 dari Foto Wajah Pegawai Tersimpan
@@ -146,6 +149,61 @@ const AdminApp = {
 
   saveRecords() {
     localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
+    this.syncToServer({ records: this.records });
+  },
+
+  // ── SINKRONISASI SERVER REST API (Penyimpanan Permanen Multi-Device) ──
+  async syncFromServer() {
+    try {
+      const res = await fetch('/api/data');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.success) {
+        let changed = false;
+        if (Array.isArray(data.employees) && data.employees.length > 0) {
+          this.employees = data.employees;
+          localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
+          changed = true;
+        } else if (this.employees.length > 0) {
+          this.syncToServer({ employees: this.employees });
+        }
+
+        if (Array.isArray(data.records) && data.records.length > 0) {
+          this.records = data.records;
+          localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
+          changed = true;
+        } else if (this.records.length > 0) {
+          this.syncToServer({ records: this.records });
+        }
+
+        if (data.settings && data.settings.jamMasuk) {
+          this.settings = Object.assign(this.settings, data.settings);
+          localStorage.setItem('pln_pusharlis_settings', JSON.stringify(this.settings));
+          this.renderSettingsForm();
+        }
+
+        if (changed) {
+          this.renderStats();
+          this.renderEmployeesTable();
+          this.renderRecordsTable();
+          console.log('⚡ PLN Admin: Sinkronisasi data server berhasil.');
+        }
+      }
+    } catch (e) {
+      // Offline fallback
+    }
+  },
+
+  async syncToServer(payload) {
+    try {
+      await fetch('/api/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    } catch (e) {
+      // Offline fallback
+    }
   },
 
   initClock() {
@@ -789,6 +847,278 @@ const AdminApp = {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  },
+
+  // ── CETAK LAPORAN RESMI SDM / PDF (Kop Surat Resmi PLN PUSHARLIS) ──
+  printOfficialReport() {
+    const targetRecords = this.getFilteredRecords();
+
+    if (targetRecords.length === 0) {
+      alert('Tidak ada data riwayat presensi yang sesuai dengan filter tanggal yang dipilih untuk dicetak!');
+      return;
+    }
+
+    const startDate = document.getElementById('filterStartDate')?.value || 'Semua Tanggal';
+    const endDate = document.getElementById('filterEndDate')?.value || 'Semua Tanggal';
+    const filterMode = document.getElementById('filterMode')?.value || 'SEMUA (IN & OUT)';
+
+    const printWin = window.open('', '_blank', 'width=1000,height=800');
+    if (!printWin) {
+      alert('Browser memblokir pop-up jendela cetak. Mohon izinkan pop-up untuk situs ini.');
+      return;
+    }
+
+    const todayStr = new Date().toLocaleDateString('id-ID', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    });
+
+    const rowsHtml = targetRecords.map((r, i) => {
+      const modeLabel = r.mode === 'IN' ? 'Masuk (IN)' : 'Pulang (OUT)';
+      const statusColor = r.status === 'Tepat Waktu' ? '#059669' : (r.status === 'Terlambat' ? '#d97706' : '#2563eb');
+      return `
+        <tr style="border-bottom: 1px solid #e2e8f0; font-size: 11px;">
+          <td style="padding: 6px 8px; text-align: center;">${i + 1}</td>
+          <td style="padding: 6px 8px; font-weight: bold;">${r.name}</td>
+          <td style="padding: 6px 8px; font-family: monospace;">${r.nip}</td>
+          <td style="padding: 6px 8px;">${r.department || 'PLN PUSHARLIS'}</td>
+          <td style="padding: 6px 8px; text-align: center; font-weight: bold;">${modeLabel}</td>
+          <td style="padding: 6px 8px; text-align: center; font-family: monospace;">${r.time} WIB</td>
+          <td style="padding: 6px 8px; text-align: center;">${r.date}</td>
+          <td style="padding: 6px 8px; text-align: center; font-weight: bold; color: ${statusColor};">${r.status}</td>
+          <td style="padding: 6px 8px; text-align: center;">${r.confidence || 98}%</td>
+        </tr>
+      `;
+    }).join('');
+
+    // Hitung ringkasan
+    const totalIn = targetRecords.filter(r => r.mode === 'IN').length;
+    const totalOut = targetRecords.filter(r => r.mode === 'OUT').length;
+    const totalLate = targetRecords.filter(r => r.mode === 'IN' && r.status === 'Terlambat').length;
+    const totalOnTime = targetRecords.filter(r => r.mode === 'IN' && r.status === 'Tepat Waktu').length;
+
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html lang="id">
+      <head>
+        <meta charset="UTF-8">
+        <title>Laporan Rekapitulasi Presensi - PT PLN (Persero) PUSHARLIS</title>
+        <style>
+          @page {
+            size: A4 portrait;
+            margin: 15mm 15mm 15mm 15mm;
+          }
+          body {
+            font-family: Arial, Helvetica, sans-serif;
+            color: #0f172a;
+            margin: 0;
+            padding: 20px;
+            background: #ffffff;
+          }
+          .header-table {
+            width: 100%;
+            border-bottom: 3px double #007799;
+            padding-bottom: 12px;
+            margin-bottom: 16px;
+          }
+          .title-text {
+            text-align: center;
+          }
+          .title-text h1 {
+            font-size: 16px;
+            margin: 0;
+            color: #004d66;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+          }
+          .title-text h2 {
+            font-size: 14px;
+            margin: 4px 0 0 0;
+            color: #0f172a;
+          }
+          .title-text p {
+            font-size: 10px;
+            color: #64748b;
+            margin: 4px 0 0 0;
+          }
+          .meta-table {
+            width: 100%;
+            font-size: 11px;
+            margin-bottom: 14px;
+          }
+          .meta-table td {
+            padding: 3px 0;
+          }
+          .summary-boxes {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 16px;
+          }
+          .summary-box {
+            flex: 1;
+            padding: 8px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            background: #f8fafc;
+            font-size: 11px;
+          }
+          .summary-box strong {
+            display: block;
+            font-size: 14px;
+            color: #007799;
+            margin-top: 2px;
+          }
+          table.data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 11px;
+            margin-bottom: 24px;
+          }
+          table.data-table th {
+            background-color: #007799;
+            color: #ffffff;
+            padding: 8px;
+            text-align: center;
+            font-size: 10px;
+            text-transform: uppercase;
+            border: 1px solid #005a73;
+          }
+          table.data-table td {
+            border: 1px solid #cbd5e1;
+          }
+          .signature-section {
+            width: 100%;
+            margin-top: 30px;
+            page-break-inside: avoid;
+          }
+          .signature-section td {
+            vertical-align: top;
+            width: 50%;
+            text-align: center;
+            font-size: 11px;
+          }
+          .signature-space {
+            height: 70px;
+          }
+          @media print {
+            .no-print { display: none; }
+            body { padding: 0; }
+          }
+        </style>
+      </head>
+      <body>
+
+        <!-- Tombol Aksi Jendela Cetak -->
+        <div class="no-print" style="margin-bottom: 20px; text-align: right; background: #f1f5f9; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1;">
+          <span style="font-size: 12px; margin-right: 15px; font-weight: bold; color: #475569;">Siap Cetak / Simpan sebagai PDF:</span>
+          <button onclick="window.print()" style="padding: 8px 16px; background: #007799; color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer;">
+            🖨️ Cetak Dokumen / Simpan PDF
+          </button>
+          <button onclick="window.close()" style="padding: 8px 14px; background: #64748b; color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; margin-left: 8px;">
+            Tutup
+          </button>
+        </div>
+
+        <!-- KOP SURAT RESMI PLN PUSHARLIS -->
+        <table class="header-table">
+          <tr>
+            <td style="width: 75px; text-align: left; vertical-align: middle;">
+              <img src="pln-logo.svg" style="width: 60px; height: auto;" alt="Logo PLN" />
+            </td>
+            <td class="title-text" style="vertical-align: middle;">
+              <h1>PT PLN (PERSERO)</h1>
+              <h2>PUSAT PEMELIHARAAN KETENAGALISTRIKAN (PUSHARLIS)</h2>
+              <p>Jl. Banten No. 10, Bandung, Jawa Barat | Sistem Presensi Wajah Biometrik (Face ID)</p>
+            </td>
+            <td style="width: 75px; text-align: right; font-size: 9px; color: #64748b; vertical-align: top;">
+              <strong>KODE FORMULIR:</strong><br/>PLN-PSH-SDM-04
+            </td>
+          </tr>
+        </table>
+
+        <!-- JUDUL LAPORAN & PERIODE -->
+        <div style="text-align: center; margin-bottom: 14px;">
+          <h3 style="margin: 0; font-size: 13px; text-transform: uppercase; text-decoration: underline;">
+            LAPORAN REKAPITULASI PRESENSI BIOMETRIK PEGAWAI
+          </h3>
+          <div style="font-size: 11px; color: #475569; margin-top: 4px;">
+            Periode: <strong>${startDate}</strong> s/d <strong>${endDate}</strong> | Filter Mode: <strong>${filterMode}</strong>
+          </div>
+        </div>
+
+        <!-- KOTAK RINGKASAN DATA -->
+        <div class="summary-boxes">
+          <div class="summary-box">
+            Total Log Presensi:
+            <strong>${targetRecords.length} Log</strong>
+          </div>
+          <div class="summary-box">
+            Presensi Masuk (IN):
+            <strong>${totalIn} Log</strong>
+          </div>
+          <div class="summary-box">
+            Presensi Pulang (OUT):
+            <strong>${totalOut} Log</strong>
+          </div>
+          <div class="summary-box">
+            Tepat Waktu:
+            <strong style="color: #059669;">${totalOnTime} Pegawai</strong>
+          </div>
+          <div class="summary-box">
+            Terlambat Masuk:
+            <strong style="color: #d97706;">${totalLate} Pegawai</strong>
+          </div>
+        </div>
+
+        <!-- TABEL RINCIAN KEHADIRAN -->
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width: 30px;">No</th>
+              <th>Nama Lengkap</th>
+              <th style="width: 80px;">NIP</th>
+              <th>Unit / Bidang</th>
+              <th style="width: 85px;">Presensi</th>
+              <th style="width: 70px;">Waktu</th>
+              <th style="width: 75px;">Tanggal</th>
+              <th style="width: 85px;">Status</th>
+              <th style="width: 50px;">Akurasi</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+
+        <!-- BAGIAN TANDA TANGAN RESMI SDM & ATASAN -->
+        <table class="signature-section">
+          <tr>
+            <td>
+              Mengetahui,<br/>
+              <strong>Manager Bagian Keuangan & Umum / SDM</strong>
+              <div class="signature-space"></div>
+              <u>( ........................................................... )</u><br/>
+              NIP. ...................................................
+            </td>
+            <td>
+              Bandung, ${todayStr}<br/>
+              <strong>Petugas Administrator Presensi (Face ID)</strong>
+              <div class="signature-space"></div>
+              <u>( ........................................................... )</u><br/>
+              NIP. ...................................................
+            </td>
+          </tr>
+        </table>
+
+      </body>
+      </html>
+    `;
+
+    printWin.document.open();
+    printWin.document.write(htmlContent);
+    printWin.document.close();
   }
 };
 

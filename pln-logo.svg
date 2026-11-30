@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400" width="100%" height="100%">
+  <!-- Background Perisai Kuning Khas PLN -->
+  <path d="M 15 20 
+           L 285 20 
+           Q 285 210 260 260 
+           L 150 380 
+           L 40 260 
+           Q 15 210 15 20 Z" 
+        fill="#FFD100" stroke="#E5B800" stroke-width="4"/>
+  
+  <!-- Gelombang Air Biru 3 Jalur -->
+  <g fill="none" stroke="#007799" stroke-width="14" stroke-linecap="round">
+    <path d="M 60 145 C 95 135, 125 155, 155 145 C 185 135, 215 155, 240 145" />
+    <path d="M 60 175 C 95 165, 125 185, 155 175 C 185 165, 215 185, 240 175" />
+    <path d="M 60 205 C 95 195, 125 215, 155 205 C 185 195, 215 215, 240 205" />
+  </g>
+
+  <!-- Petir Merah Menyala (Kilat Listrik) PLN -->
+  <!-- Miring diagonal ke kanan bawah membelah perisai -->
+  <polygon points="195,45 105,195 150,195 95,335 220,165 165,165" 
+           fill="#ED1C24" stroke="#B80007" stroke-width="4" stroke-linejoin="round"/>
+</svg>

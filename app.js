@@ -45,6 +45,7 @@ const App = {
     this.renderLogTable();
     this.updateWorkHoursUI();
     this.initAudioUnlock();
+    this.syncFromServer(); // Sinkronisasi otomatis data permanen dari Server
 
     if (window.faceEngine) {
       window.faceEngine.init().then(() => {
@@ -174,6 +175,62 @@ const App = {
 
   saveRecords() {
     localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
+    this.syncToServer({ records: this.records });
+  },
+
+  // ── SINKRONISASI SERVER REST API (Penyimpanan Permanen Multi-Device) ──
+  async syncFromServer() {
+    try {
+      const res = await fetch('/api/data');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.success) {
+        let changed = false;
+        if (Array.isArray(data.employees) && data.employees.length > 0) {
+          // Ambil dari server jika server memiliki data tersimpan
+          this.employees = data.employees;
+          localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
+          changed = true;
+        } else if (this.employees.length > 0) {
+          // Inisialisasi data server dari lokal
+          this.syncToServer({ employees: this.employees });
+        }
+
+        if (Array.isArray(data.records) && data.records.length > 0) {
+          this.records = data.records;
+          localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
+          changed = true;
+        } else if (this.records.length > 0) {
+          this.syncToServer({ records: this.records });
+        }
+
+        if (data.settings && data.settings.jamMasuk) {
+          this.settings = Object.assign(this.settings, data.settings);
+          localStorage.setItem('pln_pusharlis_settings', JSON.stringify(this.settings));
+          this.updateWorkHoursUI();
+        }
+
+        if (changed) {
+          this.renderStats();
+          this.renderLogTable();
+          console.log('⚡ PLN Kiosk: Sinkronisasi data server berhasil.');
+        }
+      }
+    } catch (e) {
+      // Offline fallback: tetap bekerja menggunakan localStorage lokal
+    }
+  },
+
+  async syncToServer(payload) {
+    try {
+      await fetch('/api/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    } catch (e) {
+      // Offline fallback
+    }
   },
 
   // Pengaturan Jam Kerja Fleksibel
