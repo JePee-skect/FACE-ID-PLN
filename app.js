@@ -414,8 +414,8 @@ const App = {
     const statusEl = document.getElementById('scannerStatusText');
     const bracket = document.getElementById('scannerBrackets');
 
-    // Threshold 0.70 untuk pencocokan biometrik (presisi tinggi & aman)
-    const match = window.faceEngine.findBestMatch(detection.descriptor, this.employees, 0.70);
+    // Threshold 0.76 untuk pencocokan biometrik akurat (menghilangkan salah baca orang)
+    const match = window.faceEngine.findBestMatch(detection.descriptor, this.employees, 0.76);
 
     if (match) {
       // ── PROTEKSI LIVENESS / ANTI-SPOOFING (CEGAH FOTO HP / CETAK) ──
