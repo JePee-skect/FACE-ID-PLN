@@ -178,28 +178,16 @@ const App = {
     this.syncToServer({ records: this.records });
   },
 
-  // ── SINKRONISASI SERVER & SUPABASE CLOUD REST API ──
-  // Langsung terhubung ke Database Cloud Supabase (Sama persis seperti Web Visitor)
+  // ── SINKRONISASI DATABASE MANDIRI FACE ID ──
   async syncFromServer() {
     try {
-      let data = null;
-
-      // 1. Coba ambil dari Supabase Cloud
-      if (window.FaceIDCloud) {
-        data = await window.FaceIDCloud.fetchAll();
+      let res = await fetch('api.php?t=' + Date.now());
+      if (!res.ok) {
+        res = await fetch('/api/data?t=' + Date.now());
       }
-
-      // 2. Fallback api.php
-      if (!data) {
-        let res = await fetch('api.php?action=get&t=' + Date.now());
-        if (!res.ok) res = await fetch('/api/data?t=' + Date.now());
-        if (res.ok) {
-          const json = await res.json();
-          if (json && json.success) data = json;
-        }
-      }
-
-      if (data) {
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.success) {
         let changed = false;
         if (Array.isArray(data.employees) && data.employees.length > 0) {
           this.employees = data.employees;
@@ -222,7 +210,7 @@ const App = {
         if (changed) {
           this.renderStats();
           this.renderLogTable();
-          console.log('⚡ PLN Kiosk: Sinkronisasi data cloud/server berhasil.');
+          console.log('⚡ PLN Kiosk: Sinkronisasi database mandiri berhasil.');
         }
       }
     } catch (e) {
@@ -232,16 +220,11 @@ const App = {
 
   async syncToServer(payload) {
     try {
-      // 1. Simpan ke Supabase Cloud
-      if (window.FaceIDCloud) {
-        await window.FaceIDCloud.saveAll(payload);
-      }
-      // 2. Dual backup api.php
-      fetch('api.php', {
+      await fetch('api.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      }).catch(() => {});
+      });
     } catch (e) {}
   },
 

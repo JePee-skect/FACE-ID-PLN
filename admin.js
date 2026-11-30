@@ -152,8 +152,7 @@ const AdminApp = {
     this.syncToServer({ records: this.records });
   },
 
-  // ── SINKRONISASI SERVER & SUPABASE CLOUD REST API ──
-  // Langsung terhubung ke Database Cloud Supabase (Sama persis seperti Web Visitor)
+  // ── SINKRONISASI DATABASE MANDIRI FACE ID (100% TERPISAH DARI VISITOR) ──
   async syncFromServer(silent = true) {
     const iconEl = document.getElementById('cloudSyncIcon');
     const textEl = document.getElementById('cloudSyncText');
@@ -161,32 +160,20 @@ const AdminApp = {
     if (textEl) textEl.textContent = 'Syncing...';
 
     try {
-      let data = null;
-
-      // 1. Coba ambil dari Supabase Cloud (Database yang sama dengan Web Visitor)
-      if (window.FaceIDCloud) {
-        data = await window.FaceIDCloud.fetchAll();
+      let res = await fetch('api.php?t=' + Date.now());
+      if (!res.ok) {
+        res = await fetch('/api/data?t=' + Date.now());
       }
+      if (!res.ok) throw new Error('Server database mandiri belum siap');
 
-      // 2. Fallback api.php
-      if (!data) {
-        let res = await fetch('api.php?action=get&t=' + Date.now());
-        if (!res.ok) res = await fetch('/api/data?t=' + Date.now());
-        if (res.ok) {
-          const json = await res.json();
-          if (json && json.success) data = json;
-        }
-      }
-
-      if (data) {
-        let changed = false;
-
+      const data = await res.json();
+      if (data && data.success) {
+        // Jika di server hosting sudah ada pegawai tersimpan, gunakan data server
         if (Array.isArray(data.employees) && data.employees.length > 0) {
           this.employees = data.employees;
           localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
-          changed = true;
         } else if (this.employees.length > 0) {
-          // Jika cloud masih kosong tapi laptop ini ada pegawai (Syifa & Javier), simpan ke cloud!
+          // Jika server masih kosong tapi di Laptop ada pegawai, upload data laptop ke server mandiri!
           await this.syncToServer({
             employees: this.employees,
             records: this.records,
@@ -197,9 +184,6 @@ const AdminApp = {
         if (Array.isArray(data.records) && data.records.length > 0) {
           this.records = data.records;
           localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
-          changed = true;
-        } else if (this.records.length > 0) {
-          await this.syncToServer({ records: this.records });
         }
 
         if (data.settings && data.settings.jamMasuk) {
@@ -216,16 +200,16 @@ const AdminApp = {
         if (textEl) textEl.textContent = 'Tersinkron';
 
         if (!silent) {
-          alert(`✓ Sinkronisasi Cloud Database Berhasil!\n\nDatabase: Supabase Cloud (Sama seperti Web Visitor)\nJumlah Pegawai: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} log\n\nData sekarang sudah 100% sama dan terhubung di Laptop dan HP.`);
+          alert(`✓ Sinkronisasi Database Mandiri Sukses!\n\nJumlah Pegawai: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} log\n\nDatabase 100% mandiri untuk Face ID PLN (terpisah dari Web Visitor).`);
         }
-        console.log('⚡ PLN Admin: Sinkronisasi Supabase Cloud berhasil.');
+        console.log('⚡ PLN Admin: Sinkronisasi database mandiri sukses.');
       }
     } catch (e) {
       console.warn('Sync gagal:', e);
       if (iconEl) iconEl.textContent = '☁️';
       if (textEl) textEl.textContent = 'Sync Cloud';
       if (!silent) {
-        alert('Gagal sinkronisasi ke cloud: ' + (e.message || e));
+        alert('Gagal sinkronisasi ke server: ' + (e.message || e));
       }
     }
   },
@@ -236,36 +220,42 @@ const AdminApp = {
     if (iconEl) iconEl.textContent = '⏳';
     if (textEl) textEl.textContent = 'Mengirim...';
 
-    // 1. Simpan data pegawai & absensi Laptop ke Supabase Cloud
-    await this.syncToServer({
+    // Kirim data laptop ke server mandiri
+    const saveRes = await this.syncToServer({
       employees: this.employees,
       records: this.records,
       settings: this.settings
     });
 
-    // 2. Ambil konfirmasi data terbaru
-    await this.syncFromServer(false);
+    if (saveRes && saveRes.success) {
+      await this.syncFromServer(false);
+    } else {
+      if (iconEl) iconEl.textContent = '☁️';
+      if (textEl) textEl.textContent = 'Sync Cloud';
+      alert('Gagal mengirim data ke server. Pastikan api.php sudah ter-deploy di Hostinger.');
+    }
   },
 
   async syncToServer(payload) {
     try {
-      let saved = false;
-
-      // 1. Simpan ke Supabase Cloud
-      if (window.FaceIDCloud) {
-        saved = await window.FaceIDCloud.saveAll(payload);
-      }
-
-      // 2. Simpan juga ke api.php (Dual backup)
-      fetch('api.php', {
+      let res = await fetch('api.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      }).catch(() => {});
-
-      return { success: saved };
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+      let res2 = await fetch('/api/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res2.ok) {
+        return await res2.json();
+      }
+      return null;
     } catch (e) {
-      console.warn('syncToServer gagal:', e);
       return null;
     }
   },
