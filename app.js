@@ -194,7 +194,9 @@ const App = {
       const data = await res.json();
       if (data && data.success) {
         let changed = false;
-        if (Array.isArray(data.employees) && data.employees.length > 0) {
+        const hasRealServerData = Array.isArray(data.employees) && data.employees.length > 0 && data.employees[0].nip !== 'TEST-01';
+
+        if (hasRealServerData) {
           this.employees = data.employees;
           localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
           changed = true;

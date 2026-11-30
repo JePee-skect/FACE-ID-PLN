@@ -184,12 +184,15 @@ const AdminApp = {
 
       const data = await res.json();
       if (data && data.success) {
-        // Jika server sudah memiliki data pegawai tersimpan, pakai data server
-        if (Array.isArray(data.employees) && data.employees.length > 0) {
+        // Cek data pegawai di server:
+        // Jika server ada data pegawai riil (selain tester/dummy), ambil dari server
+        const hasRealServerData = Array.isArray(data.employees) && data.employees.length > 0 && data.employees[0].nip !== 'TEST-01';
+
+        if (hasRealServerData) {
           this.employees = data.employees;
           localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
-        } else if (this.employees.length > 0) {
-          // Jika server masih kosong tapi di Laptop ini ada pegawai (Syifa & Javier), kirim data laptop ke server!
+        } else if (this.employees.length > 0 && this.employees[0].nip !== 'TEST-01') {
+          // Jika Laptop memiliki data riil (Syifa & Javier), otomatis kirim ke server hosting!
           await this.syncToServer({
             employees: this.employees,
             records: this.records,
