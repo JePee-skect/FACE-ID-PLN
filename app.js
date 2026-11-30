@@ -235,6 +235,10 @@ const App = {
     const statusEl = document.getElementById('scannerStatusText');
     if (!video) return;
 
+    if (statusEl) {
+      statusEl.innerHTML = `🟡 Menghubungkan ke webcam...`;
+    }
+
     this.stopMainCamera();
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -265,15 +269,33 @@ const App = {
 
     if (!stream) {
       console.warn('Akses kamera tidak diizinkan atau sedang dipakai aplikasi lain:', errorDetail);
+      let errorMsg = '🔴 Klik Di Sini untuk Mengaktifkan Kamera';
+      let noticeMsg = 'Pastikan izin kamera pada browser Anda diizinkan dan kamera tidak sedang dipakai aplikasi lain.';
+
+      if (errorDetail) {
+        if (errorDetail.name === 'NotReadableError' || errorDetail.name === 'TrackStartError') {
+          errorMsg = '🔴 Kamera Sedang Dipakai Aplikasi Lain • Klik untuk Coba Lagi';
+          noticeMsg = 'Webcam tidak dapat diakses karena sedang aktif digunakan di aplikasi lain (Zoom, Teams, OBS, atau tab browser lain). Tutup aplikasi tersebut, lalu klik tombol di bawah.';
+        } else if (errorDetail.name === 'NotAllowedError' || errorDetail.name === 'PermissionDeniedError') {
+          errorMsg = '🔴 Izin Kamera Belum Diizinkan • Klik untuk Meminta Izin';
+          noticeMsg = 'Izin kamera diblokir oleh browser. Klik ikon gembok/setelan di URL bar, ubah Camera menjadi Allow, lalu klik tombol di bawah.';
+        } else if (errorDetail.name === 'NotFoundError' || errorDetail.name === 'DevicesNotFoundError') {
+          errorMsg = '🔴 Perangkat Webcam Tidak Ditemukan';
+          noticeMsg = 'Kamera tidak terdeteksi pada komputer/laptop Anda. Pastikan webcam terpasang.';
+        }
+      }
+
       if (notice) {
         notice.classList.remove('hidden');
-        notice.innerHTML = `⚠️ <strong>Akses Kamera Belum Aktif:</strong> Pastikan izin kamera pada browser Anda diizinkan (klik ikon setelan/kamera di URL bar) dan kamera tidak sedang dipakai aplikasi lain (Zoom/Teams). <button onclick="App.initCamera()" class="underline font-bold text-pln-cyan ml-1">Coba Lagi</button>`;
+        notice.innerHTML = `⚠️ <strong>Akses Kamera:</strong> ${noticeMsg} <button onclick="App.initCamera()" class="underline font-bold text-pln-cyan ml-1">Coba Lagi</button>`;
       }
       if (statusEl) {
-        statusEl.innerHTML = `<span class="cursor-pointer" onclick="App.initCamera()">🔴 Klik Di Sini untuk Mengaktifkan Kamera</span>`;
+        statusEl.innerHTML = `<span class="cursor-pointer" onclick="App.initCamera()">${errorMsg}</span>`;
       }
       return;
     }
+
+    if (notice) notice.classList.add('hidden');
 
     try {
       this.videoStream = stream;
