@@ -182,28 +182,25 @@ const App = {
   // Mendukung Hostinger (api.php) dan Local Node.js (/api/data)
   async syncFromServer() {
     try {
-      let res = await fetch('api.php?action=get');
+      let res = await fetch('api.php?action=get&t=' + Date.now());
       if (!res.ok) {
-        res = await fetch('/api/data');
+        res = await fetch('/api/data?t=' + Date.now());
       }
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.success) {
         let changed = false;
+        // Jika di server cloud ada data pegawai asli (misal: Syifa & Javier), timpa data dummy lokal HP!
         if (Array.isArray(data.employees) && data.employees.length > 0) {
           this.employees = data.employees;
           localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
           changed = true;
-        } else if (this.employees.length > 0) {
-          this.syncToServer({ employees: this.employees });
         }
 
         if (Array.isArray(data.records) && data.records.length > 0) {
           this.records = data.records;
           localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
           changed = true;
-        } else if (this.records.length > 0) {
-          this.syncToServer({ records: this.records });
         }
 
         if (data.settings && data.settings.jamMasuk) {
@@ -225,22 +222,25 @@ const App = {
 
   async syncToServer(payload) {
     try {
-      // Coba kirim ke api.php (Hostinger) terlebih dahulu
       let res = await fetch('api.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      // Jika di local Node server, fallback ke /api/save
-      if (!res.ok) {
-        await fetch('/api/save', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
+      if (res.ok) {
+        return await res.json();
       }
+      let res2 = await fetch('/api/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res2.ok) {
+        return await res2.json();
+      }
+      return null;
     } catch (e) {
-      // Offline fallback
+      return null;
     }
   },
 

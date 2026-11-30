@@ -1,13 +1,14 @@
 <?php
 /**
- * PLN PUSHARLIS - Face ID Cloud Data Sync API (PHP Backend for Hostinger / Shared Hosting)
- * Menyimpan data Pegawai, Riwayat Presensi, dan Pengaturan Jam Kerja secara terpusat
- * sehingga otomatis tersinkronisasi antara Laptop, HP, Tablet, dan Kiosk.
+ * PLN PUSHARLIS - Face ID Cloud Data Sync API
+ * Universal Data Sync Backend for Hostinger / Apache / Nginx / PHP
  */
 
-// Naikkan batas memory dan waktu eksekusi untuk menangani payload base64 foto banyak pegawai
+// Tingkatkan batas resource untuk data foto base64
 @ini_set('memory_limit', '256M');
-@ini_set('max_execution_time', '120');
+@ini_set('max_execution_time', '180');
+@ini_set('post_max_size', '64M');
+@ini_set('upload_max_filesize', '64M');
 
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
@@ -19,8 +20,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
+// Simpan data di folder data
 $dataDir = __DIR__ . '/data';
-if (!is_dir($dataDir)) {
+if (!file_exists($dataDir)) {
     @mkdir($dataDir, 0777, true);
     @chmod($dataDir, 0777);
 }
@@ -29,7 +31,7 @@ $fileEmployees = $dataDir . '/employees.json';
 $fileRecords   = $dataDir . '/records.json';
 $fileSettings  = $dataDir . '/settings.json';
 
-function readJson($path, $default = []) {
+function readJsonFile($path, $default = []) {
     if (!file_exists($path)) {
         return $default;
     }
@@ -39,7 +41,7 @@ function readJson($path, $default = []) {
     return is_array($parsed) ? $parsed : $default;
 }
 
-function writeJson($path, $data) {
+function writeJsonFile($path, $data) {
     $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
     $res = @file_put_contents($path, $json, LOCK_EX);
     if ($res !== false) {
@@ -51,36 +53,36 @@ function writeJson($path, $data) {
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
-// 1. GET DATA
+// 1. GET DATA (Mendapatkan data tersimpan di hosting)
 if ($_SERVER['REQUEST_METHOD'] === 'GET' || $action === 'get') {
-    $employees = readJson($fileEmployees, []);
-    $records   = readJson($fileRecords, []);
-    $settings  = readJson($fileSettings, [
+    $employees = readJsonFile($fileEmployees, []);
+    $records   = readJsonFile($fileRecords, []);
+    $settings  = readJsonFile($fileSettings, [
         'jamMasuk' => '07:30',
         'jamBukaPulang' => '16:00',
         'lockEarlyOut' => true
     ]);
 
     echo json_encode([
-        'success'   => true,
-        'hasCloudData' => !empty($employees) || !empty($records),
+        'success'       => true,
+        'hasCloudData'  => count($employees) > 0,
         'employeeCount' => count($employees),
         'recordCount'   => count($records),
-        'employees' => $employees,
-        'records'   => $records,
-        'settings'  => $settings
+        'employees'     => $employees,
+        'records'       => $records,
+        'settings'      => $settings
     ]);
     exit;
 }
 
-// 2. POST SAVE
+// 2. POST SAVE (Menerima data dari Laptop dan menyimpannya di file hosting)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $rawInput = file_get_contents('php://input');
     $payload = json_decode($rawInput, true);
 
     if (!is_array($payload)) {
         http_response_code(400);
-        echo json_encode(['success' => false, 'error' => 'Format JSON tidak valid']);
+        echo json_encode(['success' => false, 'error' => 'Format payload JSON tidak valid']);
         exit;
     }
 
@@ -89,23 +91,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $savedSet = false;
 
     if (isset($payload['employees']) && is_array($payload['employees'])) {
-        $savedEmp = writeJson($fileEmployees, $payload['employees']);
+        $savedEmp = writeJsonFile($fileEmployees, $payload['employees']);
     }
 
     if (isset($payload['records']) && is_array($payload['records'])) {
-        $savedRec = writeJson($fileRecords, $payload['records']);
+        $savedRec = writeJsonFile($fileRecords, $payload['records']);
     }
 
     if (isset($payload['settings']) && is_array($payload['settings'])) {
-        $savedSet = writeJson($fileSettings, $payload['settings']);
+        $savedSet = writeJsonFile($fileSettings, $payload['settings']);
     }
 
     echo json_encode([
-        'success' => true,
-        'message' => 'Data berhasil disimpan ke cloud hosting!',
+        'success'        => true,
+        'message'        => 'Data berhasil disimpan dan disinkronkan ke seluruh perangkat!',
         'savedEmployees' => $savedEmp,
-        'savedRecords' => $savedRec,
-        'savedSettings' => $savedSet
+        'savedRecords'   => $savedRec,
+        'savedSettings'  => $savedSet,
+        'employeeCount'  => isset($payload['employees']) ? count($payload['employees']) : 0,
+        'recordCount'    => isset($payload['records']) ? count($payload['records']) : 0
     ]);
     exit;
 }

@@ -168,24 +168,22 @@ const AdminApp = {
       if (!res.ok) throw new Error('Endpoint sync gagal dihubungi');
       const data = await res.json();
       if (data && data.success) {
-        let changed = false;
-
-        // Logika Penggabungan: Jika server memiliki data pegawai, ambil dari server
+        // Jika server cloud sudah memiliki data pegawai asli, update perangkat ini
         if (Array.isArray(data.employees) && data.employees.length > 0) {
           this.employees = data.employees;
           localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
-          changed = true;
         } else if (this.employees.length > 0) {
-          // Jika server masih kosong tapi di Laptop ini ada pegawai, upload pegawai lokal ke cloud!
-          await this.syncToServer({ employees: this.employees });
+          // Jika server masih kosong, tapi laptop ini ada pegawai, upload data laptop ke cloud!
+          await this.syncToServer({
+            employees: this.employees,
+            records: this.records,
+            settings: this.settings
+          });
         }
 
         if (Array.isArray(data.records) && data.records.length > 0) {
           this.records = data.records;
           localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
-          changed = true;
-        } else if (this.records.length > 0) {
-          await this.syncToServer({ records: this.records });
         }
 
         if (data.settings && data.settings.jamMasuk) {
@@ -202,7 +200,7 @@ const AdminApp = {
         if (textEl) textEl.textContent = 'Tersinkron';
 
         if (!silent) {
-          alert(`✓ Sinkronisasi Cloud Sukses!\n\nJumlah Pegawai di Cloud: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} log\n\nData sekarang sudah 100% sama di semua Laptop dan HP.`);
+          alert(`✓ Sinkronisasi Cloud Sukses!\n\nJumlah Pegawai di Cloud: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} log\n\nData sekarang sudah 100% tersimpan di server hosting dan siap diakses HP/tablet.`);
         }
         console.log('⚡ PLN Admin: Sinkronisasi data cloud/server berhasil.');
       }
@@ -211,21 +209,32 @@ const AdminApp = {
       if (iconEl) iconEl.textContent = '☁️';
       if (textEl) textEl.textContent = 'Sync Cloud';
       if (!silent) {
-        alert('Tidak dapat menghubungi server cloud hosting. Pastikan file api.php sudah ter-deploy di Hostinger.');
+        alert('Gagal menghubungi server cloud hosting: ' + (e.message || e));
       }
     }
   },
 
   async manualCloudSync() {
-    // Tombol manual: Jika di laptop ada data pegawai, push dulu ke cloud agar HP bisa ambil
-    if (this.employees.length > 0 || this.records.length > 0) {
-      await this.syncToServer({
-        employees: this.employees,
-        records: this.records,
-        settings: this.settings
-      });
+    const iconEl = document.getElementById('cloudSyncIcon');
+    const textEl = document.getElementById('cloudSyncText');
+    if (iconEl) iconEl.textContent = '⏳';
+    if (textEl) textEl.textContent = 'Mengirim...';
+
+    // 1. Kirim data lokal Laptop (Syifa & Javier) ke cloud server secara eksplisit
+    const saveResult = await this.syncToServer({
+      employees: this.employees,
+      records: this.records,
+      settings: this.settings
+    });
+
+    if (saveResult && saveResult.success) {
+      // 2. Ambil konfirmasi data terbaru dari server
+      await this.syncFromServer(false);
+    } else {
+      if (iconEl) iconEl.textContent = '☁️';
+      if (textEl) textEl.textContent = 'Sync Cloud';
+      alert('Gagal mengirim data ke server. Periksa koneksi internet atau status deploy Hostinger.');
     }
-    await this.syncFromServer(false);
   },
 
   async syncToServer(payload) {
@@ -235,15 +244,22 @@ const AdminApp = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      if (!res.ok) {
-        await fetch('/api/save', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
+      if (res.ok) {
+        return await res.json();
       }
+      // Fallback Node.js
+      let res2 = await fetch('/api/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res2.ok) {
+        return await res2.json();
+      }
+      return null;
     } catch (e) {
-      // Offline fallback
+      console.warn('syncToServer gagal:', e);
+      return null;
     }
   },
 
