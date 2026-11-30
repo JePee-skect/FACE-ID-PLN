@@ -125,8 +125,48 @@
           <!-- Laser Scanning Line -->
           <div class="pln-scanline"></div>
 
-          <!-- Oval Target Biometrik -->
-          <div class="pln-oval-target"></div>
+          <!-- Struktur Kontur Wajah Biometrik (Face Wireframe Mesh & Contour) -->
+          <div class="pln-face-target pointer-events-none">
+            <svg viewBox="0 0 240 300" class="w-[230px] h-[290px] drop-shadow-[0_0_12px_rgba(0,162,185,0.5)]">
+              <!-- Garis Luar Struktur Rahang, Pipi & Dahi (Human Face Contour) -->
+              <path d="M 120 18
+                       C 165 18, 195 40, 202 78
+                       C 208 115, 204 150, 190 190
+                       C 178 225, 155 260, 138 274
+                       C 126 282, 114 282, 102 274
+                       C 85 260, 62 225, 50 190
+                       C 36 150, 32 115, 38 78
+                       C 45 40, 75 18, 120 18 Z"
+                    fill="none" stroke="#00a2b9" stroke-width="2" stroke-dasharray="6,4" class="opacity-80"/>
+
+              <!-- Garis Alis Kiri & Kanan -->
+              <path d="M 62 105 Q 85 95 105 102" fill="none" stroke="#00d8f6" stroke-width="2" stroke-linecap="round" class="opacity-70"/>
+              <path d="M 178 105 Q 155 95 135 102" fill="none" stroke="#00d8f6" stroke-width="2" stroke-linecap="round" class="opacity-70"/>
+
+              <!-- Kontur Target Mata Kiri & Kanan (Eye Landmarks) -->
+              <ellipse cx="84" cy="118" rx="15" ry="9" fill="none" stroke="#ffcc00" stroke-width="1.8" class="opacity-80"/>
+              <circle cx="84" cy="118" r="3" fill="#ffcc00" class="opacity-90"/>
+
+              <ellipse cx="156" cy="118" rx="15" ry="9" fill="none" stroke="#ffcc00" stroke-width="1.8" class="opacity-80"/>
+              <circle cx="156" cy="118" r="3" fill="#ffcc00" class="opacity-90"/>
+
+              <!-- Kontur Hidung (Nose Bridge & Base) -->
+              <path d="M 120 110 L 120 162 L 110 172 Q 120 176 130 172 L 120 162" fill="none" stroke="#00a2b9" stroke-width="1.8" stroke-linejoin="round" class="opacity-70"/>
+
+              <!-- Kontur Bibir & Mulut (Mouth Outline) -->
+              <path d="M 98 210 Q 120 204 142 210 Q 120 224 98 210 Z" fill="none" stroke="#00d8f6" stroke-width="1.8" stroke-linejoin="round" class="opacity-70"/>
+              <path d="M 104 210 Q 120 216 136 210" fill="none" stroke="#00d8f6" stroke-width="1.2" class="opacity-60"/>
+
+              <!-- Titik Sensor Pelacak Biometrik Dagu & Pipi -->
+              <circle cx="120" cy="256" r="2.5" fill="#ffcc00" class="opacity-70 animate-ping"/>
+              <circle cx="56" cy="160" r="2" fill="#00a2b9" class="opacity-60"/>
+              <circle cx="184" cy="160" r="2" fill="#00a2b9" class="opacity-60"/>
+
+              <!-- Garis Penjajaran Wajah Tengah (Crosshair) -->
+              <line x1="120" y1="28" x2="120" y2="45" stroke="#ffcc00" stroke-width="1.5" stroke-linecap="round" class="opacity-60"/>
+              <line x1="120" y1="262" x2="120" y2="278" stroke="#ffcc00" stroke-width="1.5" stroke-linecap="round" class="opacity-60"/>
+            </svg>
+          </div>
 
           <!-- Corner Brackets -->
           <div id="scannerBrackets" class="scanner-corners">
