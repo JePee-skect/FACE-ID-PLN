@@ -68,14 +68,20 @@
         </div>
       </div>
 
-      <!-- Quick Nav, Logout & Jam -->
-      <div class="flex items-center space-x-3">
+      <!-- Quick Nav, Sync Cloud, Logout & Jam -->
+      <div class="flex items-center space-x-2.5">
+        <!-- Tombol Sinkronisasi Cloud Antar-Perangkat (Laptop & HP) -->
+        <button id="btnCloudSync" onclick="AdminApp.manualCloudSync()" class="px-3 py-2 rounded-xl bg-cyan-950/80 hover:bg-cyan-900 text-cyan-300 font-bold text-xs border border-cyan-500/40 transition-all flex items-center space-x-1.5 shadow-sm" title="Sinkronkan data pegawai & presensi dengan server hosting / HP">
+          <span id="cloudSyncIcon">☁️</span>
+          <span id="cloudSyncText">Sync Cloud</span>
+        </button>
+
         <a href="index.html" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white font-bold text-xs border border-slate-700 transition-all flex items-center space-x-1.5 shadow-sm">
           <span>🖥️</span>
-          <span>Layar Kiosk (User)</span>
+          <span>Layar Kiosk</span>
         </a>
 
-        <button onclick="AdminApp.logout()" class="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold text-xs border border-rose-500/30 transition-all flex items-center space-x-1.5 shadow-sm" title="Keluar dari Panel Admin">
+        <button onclick="AdminApp.logout()" class="px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold text-xs border border-rose-500/30 transition-all flex items-center space-x-1.5 shadow-sm" title="Keluar dari Panel Admin">
           <span>🚪</span>
           <span>Keluar</span>
         </button>

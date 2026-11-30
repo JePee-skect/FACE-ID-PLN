@@ -5,10 +5,14 @@
  * sehingga otomatis tersinkronisasi antara Laptop, HP, Tablet, dan Kiosk.
  */
 
+// Naikkan batas memory dan waktu eksekusi untuk menangani payload base64 foto banyak pegawai
+@ini_set('memory_limit', '256M');
+@ini_set('max_execution_time', '120');
+
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -17,7 +21,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 $dataDir = __DIR__ . '/data';
 if (!is_dir($dataDir)) {
-    @mkdir($dataDir, 0755, true);
+    @mkdir($dataDir, 0777, true);
+    @chmod($dataDir, 0777);
 }
 
 $fileEmployees = $dataDir . '/employees.json';
@@ -29,14 +34,19 @@ function readJson($path, $default = []) {
         return $default;
     }
     $raw = @file_get_contents($path);
-    if ($raw === false) return $default;
+    if ($raw === false || empty($raw)) return $default;
     $parsed = json_decode($raw, true);
     return is_array($parsed) ? $parsed : $default;
 }
 
 function writeJson($path, $data) {
     $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-    return @file_put_contents($path, $json, LOCK_EX) !== false;
+    $res = @file_put_contents($path, $json, LOCK_EX);
+    if ($res !== false) {
+        @chmod($path, 0666);
+        return true;
+    }
+    return false;
 }
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
@@ -53,6 +63,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' || $action === 'get') {
 
     echo json_encode([
         'success'   => true,
+        'hasCloudData' => !empty($employees) || !empty($records),
+        'employeeCount' => count($employees),
+        'recordCount'   => count($records),
         'employees' => $employees,
         'records'   => $records,
         'settings'  => $settings
@@ -71,21 +84,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    if (isset($payload['employees'])) {
-        writeJson($fileEmployees, $payload['employees']);
+    $savedEmp = false;
+    $savedRec = false;
+    $savedSet = false;
+
+    if (isset($payload['employees']) && is_array($payload['employees'])) {
+        $savedEmp = writeJson($fileEmployees, $payload['employees']);
     }
 
-    if (isset($payload['records'])) {
-        writeJson($fileRecords, $payload['records']);
+    if (isset($payload['records']) && is_array($payload['records'])) {
+        $savedRec = writeJson($fileRecords, $payload['records']);
     }
 
-    if (isset($payload['settings'])) {
-        writeJson($fileSettings, $payload['settings']);
+    if (isset($payload['settings']) && is_array($payload['settings'])) {
+        $savedSet = writeJson($fileSettings, $payload['settings']);
     }
 
     echo json_encode([
         'success' => true,
-        'message' => 'Data berhasil disimpan dan disinkronkan ke seluruh perangkat!'
+        'message' => 'Data berhasil disimpan ke cloud hosting!',
+        'savedEmployees' => $savedEmp,
+        'savedRecords' => $savedRec,
+        'savedSettings' => $savedSet
     ]);
     exit;
 }

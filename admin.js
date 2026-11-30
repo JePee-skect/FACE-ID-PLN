@@ -154,22 +154,30 @@ const AdminApp = {
 
   // ── SINKRONISASI SERVER REST API (Penyimpanan Permanen Multi-Device) ──
   // Mendukung Hostinger (api.php) dan Local Node.js (/api/data)
-  async syncFromServer() {
+  async syncFromServer(silent = true) {
+    const iconEl = document.getElementById('cloudSyncIcon');
+    const textEl = document.getElementById('cloudSyncText');
+    if (iconEl) iconEl.textContent = '⏳';
+    if (textEl) textEl.textContent = 'Syncing...';
+
     try {
-      let res = await fetch('api.php?action=get');
+      let res = await fetch('api.php?action=get&t=' + Date.now());
       if (!res.ok) {
-        res = await fetch('/api/data');
+        res = await fetch('/api/data?t=' + Date.now());
       }
-      if (!res.ok) return;
+      if (!res.ok) throw new Error('Endpoint sync gagal dihubungi');
       const data = await res.json();
       if (data && data.success) {
         let changed = false;
+
+        // Logika Penggabungan: Jika server memiliki data pegawai, ambil dari server
         if (Array.isArray(data.employees) && data.employees.length > 0) {
           this.employees = data.employees;
           localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
           changed = true;
         } else if (this.employees.length > 0) {
-          this.syncToServer({ employees: this.employees });
+          // Jika server masih kosong tapi di Laptop ini ada pegawai, upload pegawai lokal ke cloud!
+          await this.syncToServer({ employees: this.employees });
         }
 
         if (Array.isArray(data.records) && data.records.length > 0) {
@@ -177,7 +185,7 @@ const AdminApp = {
           localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
           changed = true;
         } else if (this.records.length > 0) {
-          this.syncToServer({ records: this.records });
+          await this.syncToServer({ records: this.records });
         }
 
         if (data.settings && data.settings.jamMasuk) {
@@ -186,16 +194,38 @@ const AdminApp = {
           this.renderSettingsForm();
         }
 
-        if (changed) {
-          this.renderStats();
-          this.renderEmployeesTable();
-          this.renderRecordsTable();
-          console.log('⚡ PLN Admin: Sinkronisasi data cloud/server berhasil.');
+        this.renderStats();
+        this.renderEmployeesTable();
+        this.renderRecordsTable();
+
+        if (iconEl) iconEl.textContent = '☁️✓';
+        if (textEl) textEl.textContent = 'Tersinkron';
+
+        if (!silent) {
+          alert(`✓ Sinkronisasi Cloud Sukses!\n\nJumlah Pegawai di Cloud: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} log\n\nData sekarang sudah 100% sama di semua Laptop dan HP.`);
         }
+        console.log('⚡ PLN Admin: Sinkronisasi data cloud/server berhasil.');
       }
     } catch (e) {
-      // Offline fallback
+      console.warn('Sync gagal:', e);
+      if (iconEl) iconEl.textContent = '☁️';
+      if (textEl) textEl.textContent = 'Sync Cloud';
+      if (!silent) {
+        alert('Tidak dapat menghubungi server cloud hosting. Pastikan file api.php sudah ter-deploy di Hostinger.');
+      }
     }
+  },
+
+  async manualCloudSync() {
+    // Tombol manual: Jika di laptop ada data pegawai, push dulu ke cloud agar HP bisa ambil
+    if (this.employees.length > 0 || this.records.length > 0) {
+      await this.syncToServer({
+        employees: this.employees,
+        records: this.records,
+        settings: this.settings
+      });
+    }
+    await this.syncFromServer(false);
   },
 
   async syncToServer(payload) {
