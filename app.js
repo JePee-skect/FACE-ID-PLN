@@ -20,6 +20,13 @@ const App = {
   employees: [],
   records: [],
 
+  // Pengaturan Jam Kerja Fleksibel
+  settings: {
+    jamMasuk: '07:30',
+    jamBukaPulang: '16:00',
+    lockEarlyOut: true
+  },
+
   // Helper Tanggal Lokal yang Akurat (Bebas Masalah UTC / Dini Hari)
   getTodayString(d = new Date()) {
     const year = d.getFullYear();
@@ -30,10 +37,12 @@ const App = {
 
   init() {
     this.loadStorage();
+    this.loadSettings();
     this.initClock();
     this.initCamera();
     this.renderStats();
     this.renderLogTable();
+    this.updateWorkHoursUI();
     this.initAudioUnlock();
 
     if (window.faceEngine) {
@@ -142,6 +151,38 @@ const App = {
     localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
   },
 
+  // Pengaturan Jam Kerja Fleksibel
+  loadSettings() {
+    const saved = localStorage.getItem('pln_pusharlis_settings');
+    if (saved) {
+      try {
+        this.settings = Object.assign({
+          jamMasuk: '07:30',
+          jamBukaPulang: '16:00',
+          lockEarlyOut: true
+        }, JSON.parse(saved));
+      } catch (e) {
+        this.settings = { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true };
+      }
+    } else {
+      this.settings = { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true };
+    }
+  },
+
+  saveSettings() {
+    localStorage.setItem('pln_pusharlis_settings', JSON.stringify(this.settings));
+  },
+
+  updateWorkHoursUI() {
+    const inEl = document.getElementById('kioskJamMasukInfo');
+    const outEl = document.getElementById('kioskJamPulangInfo');
+    const masuk = this.settings.jamMasuk || '07:30';
+    const pulang = this.settings.jamBukaPulang || '16:00';
+
+    if (inEl) inEl.innerHTML = `• <strong>Jam Masuk (IN):</strong> Batas ${masuk} WIB (Selebihnya Terlambat)`;
+    if (outEl) outEl.innerHTML = `• <strong>Jam Pulang (OUT):</strong> Dibuka Pukul ${pulang} WIB`;
+  },
+
   // Toggle IN / OUT Mode
   setMode(m) {
     this.mode = m;
@@ -159,8 +200,15 @@ const App = {
     } else {
       btnOut.className = 'flex-1 py-3 px-5 rounded-2xl font-black text-sm tracking-wide bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-lg shadow-orange-500/30 flex items-center justify-center space-x-2 transition-all transform scale-[1.02]';
       btnIn.className = 'flex-1 py-3 px-5 rounded-2xl font-bold text-sm tracking-wide bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center space-x-2 transition-all';
+
+      const now = new Date();
+      const currentMinutes = now.getHours() * 60 + now.getMinutes();
+      const [outH, outM] = (this.settings.jamBukaPulang || '16:00').split(':').map(Number);
+      const outLimitMinutes = outH * 60 + outM;
+      const isOutOpen = currentMinutes >= outLimitMinutes;
+
       if (badge) {
-        badge.innerHTML = '⚡ MODE: <strong>OUT (ABSEN PULANG)</strong>';
+        badge.innerHTML = `⚡ MODE: <strong>OUT (ABSEN PULANG)</strong> • ${isOutOpen ? '<span class="text-emerald-400 font-bold">Dibuka</span>' : `<span class="text-amber-300 font-bold">Buka ${this.settings.jamBukaPulang || '16:00'} WIB</span>`}`;
         badge.className = 'inline-flex items-center px-4 py-1.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40';
       }
     }
@@ -412,7 +460,30 @@ const App = {
     const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const dateStr = this.getTodayString(now);
 
-    // ── Guard Duplikasi: 1x IN + 1x OUT per orang per hari ──
+    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    const [inH, inM] = (this.settings.jamMasuk || '07:30').split(':').map(Number);
+    const inLimitMinutes = inH * 60 + inM;
+    const [outH, outM] = (this.settings.jamBukaPulang || '16:00').split(':').map(Number);
+    const outLimitMinutes = outH * 60 + outM;
+
+    // ── GUARD 1: BLOKIR ABSEN PULANG JIKA BELUM JAM BUKA (default: 16:00 WIB) ──
+    if (this.mode === 'OUT' && this.settings.lockEarlyOut !== false && currentMinutes < outLimitMinutes) {
+      const openTime = this.settings.jamBukaPulang || '16:00';
+      this.showEarlyOutModal(emp, openTime, timeStr);
+      this.playWarning();
+      const voiceWarn = `Perhatian, ${emp.name}. Jam kerja belum selesai. Absensi kepulangan baru dibuka pukul ${openTime} WIB.`;
+      this.speak(voiceWarn);
+
+      const statusEl = document.getElementById('scannerStatusText');
+      if (statusEl) {
+        statusEl.innerHTML = `⛔ <strong class="text-rose-400">Absen Pulang Belum Dibuka:</strong> Baru dibuka pukul ${openTime} WIB`;
+      }
+
+      setTimeout(() => { this.scanCooldown = false; }, 3500);
+      return;
+    }
+
+    // ── GUARD 2: Guard Duplikasi: 1x IN + 1x OUT per orang per hari ──
     const alreadyDone = this.records.find(
       (r) => r.name.trim().toLowerCase() === emp.name.trim().toLowerCase()
            && r.date === dateStr
@@ -443,9 +514,9 @@ const App = {
 
     const snapshot = window.faceEngine.captureSnapshot(video);
 
-    // Ketentuan Toleransi Jam Kerja PLN: Jam Masuk 07:30, Toleransi s/d 08:00
-    const minutesFromMidnight = now.getHours() * 60 + now.getMinutes();
-    const isLate = this.mode === 'IN' && minutesFromMidnight > 480; // Lewat 08:00 WIB
+    // ── KETENTUAN JAM KERJA PLN PUSHARLIS ──
+    // Batas Masuk: sampai jamMasuk (07:30 WIB), selebihnya Terlambat
+    const isLate = this.mode === 'IN' && currentMinutes > inLimitMinutes;
     const status = this.mode === 'IN' ? (isLate ? 'Terlambat' : 'Tepat Waktu') : 'Selesai Bertugas';
 
     const newRecord = {
@@ -520,7 +591,10 @@ const App = {
 
     const modeName = existingRecord.mode === 'IN' ? 'ABSEN MASUK (IN)' : 'ABSEN PULANG (OUT)';
     const badgeEl = document.getElementById('wBadge');
-    if (badgeEl) badgeEl.textContent = `SUDAH ${modeName} HARI INI`;
+    if (badgeEl) {
+      badgeEl.textContent = `SUDAH ${modeName} HARI INI`;
+      badgeEl.className = 'inline-block px-4 py-1 rounded-full text-xs font-black mb-3 border bg-amber-950/80 text-amber-400 border-amber-500/40 tracking-wide uppercase';
+    }
 
     const nameEl = document.getElementById('wName');
     if (nameEl) nameEl.textContent = emp.name;
@@ -533,6 +607,39 @@ const App = {
 
     const timeEl = document.getElementById('wTime');
     if (timeEl) timeEl.textContent = `Waktu Absensi: ${existingRecord.time} WIB (${existingRecord.date})`;
+
+    modal.classList.remove('hidden');
+
+    if (this.warningTimeout) clearTimeout(this.warningTimeout);
+    this.warningTimeout = setTimeout(() => {
+      this.closeWarningModal();
+    }, 4500);
+  },
+
+  // Modal Peringatan Absen Pulang Belum Dibuka
+  showEarlyOutModal(emp, openTime, currentTime) {
+    const modal = document.getElementById('modalWarning');
+    if (!modal) return;
+
+    const badgeEl = document.getElementById('wBadge');
+    if (badgeEl) {
+      badgeEl.textContent = 'ABSENSI PULANG BELUM DIBUKA';
+      badgeEl.className = 'inline-block px-4 py-1 rounded-full text-xs font-black mb-3 border bg-rose-950/80 text-rose-400 border-rose-500/40 tracking-wide uppercase';
+    }
+
+    const nameEl = document.getElementById('wName');
+    if (nameEl) nameEl.textContent = emp.name;
+
+    const nipEl = document.getElementById('wNip');
+    if (nipEl) nipEl.textContent = `NIP: ${emp.nip} • ${emp.department || 'PLN PUSHARLIS'}`;
+
+    const msgEl = document.getElementById('wMessage');
+    if (msgEl) {
+      msgEl.innerHTML = `Mohon maaf, jam kerja belum selesai. Absensi kepulangan baru dibuka pukul <strong class="text-amber-400">${openTime} WIB</strong>.<br><span class="text-slate-400 text-[11px] mt-1 block">Silakan kembali saat jam operasional kepulangan telah tiba.</span>`;
+    }
+
+    const timeEl = document.getElementById('wTime');
+    if (timeEl) timeEl.textContent = `Waktu Saat Ini: ${currentTime} WIB • Jam Buka: ${openTime} WIB`;
 
     modal.classList.remove('hidden');
 

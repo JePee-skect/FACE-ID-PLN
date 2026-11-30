@@ -132,6 +132,11 @@
         <span>📋</span>
         <span>Log & Riwayat Presensi (<span id="badgeRecCount">0</span>)</span>
       </button>
+
+      <button id="tabBtnSettings" onclick="AdminApp.switchTab('settings')" class="py-3 px-5 font-bold text-sm border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 transition-all">
+        <span>⚙️</span>
+        <span>Pengaturan Jam Kerja</span>
+      </button>
     </div>
 
 
@@ -246,6 +251,145 @@
               <!-- Rendered by admin.js -->
             </tbody>
           </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: PENGATURAN JAM KERJA ==================== -->
+    <section id="tabSettings" class="space-y-6 hidden">
+      <!-- Header Pengaturan -->
+      <div class="bg-pln-navy/60 p-5 rounded-2xl border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-black text-white flex items-center space-x-2">
+            <span>⚙️</span>
+            <span>Pengaturan Jam Kerja Fleksibel</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-0.5">Konfigurasi batas waktu absensi masuk (tepat waktu / terlambat) dan pembukaan absensi kepulangan.</p>
+        </div>
+        <div class="flex items-center space-x-2">
+          <span class="px-3 py-1 rounded-full text-xs font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">
+            ⚡ Sinkronisasi Otomatis ke Kiosk
+          </span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Form Pengaturan -->
+        <div class="lg:col-span-2 bg-pln-navy/90 p-6 sm:p-7 rounded-2xl border border-slate-800 shadow-xl space-y-6">
+          <form onsubmit="AdminApp.saveSettingsForm(event)" class="space-y-6">
+            
+            <!-- Jam Masuk (IN) -->
+            <div class="bg-slate-950/60 p-5 rounded-2xl border border-slate-800/80 space-y-3">
+              <div class="flex items-center justify-between">
+                <label for="settingJamMasuk" class="text-sm font-black text-white flex items-center space-x-2">
+                  <span class="text-cyan-400 text-base">⚡</span>
+                  <span>Batas Jam Masuk (Tepat Waktu)</span>
+                </label>
+                <span class="text-[11px] font-mono font-bold text-cyan-400 px-2 py-0.5 rounded bg-cyan-950/80 border border-cyan-800/60">
+                  Mode IN
+                </span>
+              </div>
+              <p class="text-xs text-slate-400 leading-relaxed">
+                Pegawai yang melakukan verifikasi masuk sebelum atau tepat pada jam ini akan dicatat berstatus <strong class="text-emerald-400">Tepat Waktu</strong>. Verifikasi setelah jam ini otomatis dicatat sebagai <strong class="text-rose-400">Terlambat</strong>.
+              </p>
+              <div class="flex items-center space-x-3 pt-1">
+                <input type="time" id="settingJamMasuk" required
+                  class="bg-slate-900 border border-slate-700 text-white font-mono text-lg font-bold rounded-xl px-4 py-2.5 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all shadow-inner" />
+                <span class="text-xs text-slate-400 font-semibold">WIB</span>
+              </div>
+            </div>
+
+            <!-- Jam Buka Pulang (OUT) -->
+            <div class="bg-slate-950/60 p-5 rounded-2xl border border-slate-800/80 space-y-3">
+              <div class="flex items-center justify-between">
+                <label for="settingJamBukaPulang" class="text-sm font-black text-white flex items-center space-x-2">
+                  <span class="text-amber-400 text-base">🚪</span>
+                  <span>Jam Buka Absen Pulang (OUT)</span>
+                </label>
+                <span class="text-[11px] font-mono font-bold text-amber-400 px-2 py-0.5 rounded bg-amber-950/80 border border-amber-800/60">
+                  Mode OUT
+                </span>
+              </div>
+              <p class="text-xs text-slate-400 leading-relaxed">
+                Absensi kepulangan baru dapat dilakukan setelah melewati jam ini. Jika pegawai mencoba absen pulang lebih awal, sistem akan menolak dan memberikan peringatan suara.
+              </p>
+              <div class="flex items-center space-x-3 pt-1">
+                <input type="time" id="settingJamBukaPulang" required
+                  class="bg-slate-900 border border-slate-700 text-white font-mono text-lg font-bold rounded-xl px-4 py-2.5 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 transition-all shadow-inner" />
+                <span class="text-xs text-slate-400 font-semibold">WIB</span>
+              </div>
+            </div>
+
+            <!-- Proteksi Kunci Pulang Awal -->
+            <div class="flex items-start space-x-3 bg-slate-950/40 p-4 rounded-xl border border-slate-800">
+              <input type="checkbox" id="settingLockEarlyOut" checked
+                class="mt-1 w-4 h-4 rounded text-cyan-500 bg-slate-900 border-slate-700 focus:ring-cyan-500" />
+              <label for="settingLockEarlyOut" class="text-xs text-slate-300 select-none cursor-pointer">
+                <strong class="text-white block font-bold mb-0.5">Kunci Absensi Pulang Sebelum Jam Kerja Selesai</strong>
+                Tolak absensi pulang jika waktu belum mencapai jam buka pulang yang ditentukan di atas.
+              </label>
+            </div>
+
+            <!-- Tombol Aksi -->
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-800/80">
+              <button type="submit"
+                class="w-full sm:w-auto py-3 px-6 rounded-xl font-black text-sm bg-gradient-to-r from-teal-500 to-cyan-500 hover:from-teal-400 hover:to-cyan-400 text-slate-950 shadow-lg shadow-cyan-500/20 flex items-center justify-center space-x-2 transition-all">
+                <span>💾</span>
+                <span>Simpan Pengaturan Jam Kerja</span>
+              </button>
+
+              <button type="button" onclick="AdminApp.resetSettingsDefault()"
+                class="w-full sm:w-auto py-3 px-5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center space-x-2 transition-all border border-slate-700">
+                <span>🔄</span>
+                <span>Reset ke Standar (07:30 & 16:00)</span>
+              </button>
+            </div>
+
+            <!-- Alert Notifikasi Sukses Simpan -->
+            <div id="settingSaveAlert" class="hidden p-3.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center space-x-2">
+              <span>✓</span>
+              <span id="settingSaveAlertText">Pengaturan jam kerja berhasil diperbarui dan diterapkan ke sistem kiosk!</span>
+            </div>
+
+          </form>
+        </div>
+
+        <!-- Kartu Ringkasan Aturan Jam Kerja Aktif -->
+        <div class="space-y-4">
+          <div class="bg-pln-navy/90 p-5 rounded-2xl border border-slate-800 shadow-xl space-y-4">
+            <h3 class="text-xs font-black text-slate-300 uppercase tracking-wider flex items-center space-x-2">
+              <span>📋</span>
+              <span>Ringkasan Ketentuan Aktif</span>
+            </h3>
+
+            <!-- Card Masuk Aktif -->
+            <div class="p-4 rounded-xl bg-slate-950/70 border border-cyan-500/30 space-y-2">
+              <div class="flex items-center justify-between text-xs font-bold text-cyan-400">
+                <span>⚡ PRESENSI MASUK</span>
+                <span id="previewJamMasukBadge" class="font-mono text-sm font-black text-white bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-500/40">07:30 WIB</span>
+              </div>
+              <ul class="text-[11px] text-slate-400 space-y-1">
+                <li>• <span class="text-emerald-400 font-bold">≤ <span id="previewJamMasukText">07:30</span> WIB:</span> Tepat Waktu</li>
+                <li>• <span class="text-rose-400 font-bold">> <span id="previewJamMasukText2">07:30</span> WIB:</span> Terlambat</li>
+              </ul>
+            </div>
+
+            <!-- Card Pulang Aktif -->
+            <div class="p-4 rounded-xl bg-slate-950/70 border border-amber-500/30 space-y-2">
+              <div class="flex items-center justify-between text-xs font-bold text-amber-400">
+                <span>🚪 PRESENSI PULANG</span>
+                <span id="previewJamPulangBadge" class="font-mono text-sm font-black text-white bg-amber-950/80 px-2 py-0.5 rounded border border-amber-500/40">16:00 WIB</span>
+              </div>
+              <ul class="text-[11px] text-slate-400 space-y-1">
+                <li>• <span class="text-rose-400 font-bold">< <span id="previewJamPulangText">16:00</span> WIB:</span> Terkunci / Ditolak</li>
+                <li>• <span class="text-emerald-400 font-bold">≥ <span id="previewJamPulangText2">16:00</span> WIB:</span> Dibuka (Selesai Bertugas)</li>
+              </ul>
+            </div>
+
+            <div class="p-3 rounded-xl bg-slate-900 border border-slate-800 text-[11px] text-slate-400 leading-relaxed">
+              💡 <em>Perubahan jam kerja langsung tersinkronisasi ke pemindai wajah di halaman depan (Kiosk) secara real-time.</em>
+            </div>
+          </div>
         </div>
       </div>
     </section>

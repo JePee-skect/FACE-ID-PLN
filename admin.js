@@ -7,6 +7,11 @@ const AdminApp = {
   activeTab: 'employees',
   employees: [],
   records: [],
+  settings: {
+    jamMasuk: '07:30',
+    jamBukaPulang: '16:00',
+    lockEarlyOut: true
+  },
   regStream: null,
   tempDescriptor: null,
   tempPhoto: null,
@@ -25,6 +30,7 @@ const AdminApp = {
     this.renderStats();
     this.renderEmployeesTable();
     this.renderRecordsTable();
+    this.renderSettingsForm();
 
     if (window.faceEngine) {
       window.faceEngine.init().then(() => {
@@ -87,6 +93,25 @@ const AdminApp = {
         this.records = [];
       }
     }
+
+    const savedSettings = localStorage.getItem('pln_pusharlis_settings');
+    if (savedSettings) {
+      try {
+        this.settings = Object.assign({
+          jamMasuk: '07:30',
+          jamBukaPulang: '16:00',
+          lockEarlyOut: true
+        }, JSON.parse(savedSettings));
+      } catch (e) {
+        this.settings = { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true };
+      }
+    } else {
+      this.settings = { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true };
+    }
+  },
+
+  saveSettings() {
+    localStorage.setItem('pln_pusharlis_settings', JSON.stringify(this.settings));
   },
 
   saveEmployees() {
@@ -136,21 +161,116 @@ const AdminApp = {
 
   switchTab(tab) {
     this.activeTab = tab;
-    const tabEmp = document.getElementById('tabEmployees');
-    const tabRec = document.getElementById('tabRecords');
-    const btnEmp = document.getElementById('tabBtnEmployees');
-    const btnRec = document.getElementById('tabBtnRecords');
+    const tabs = {
+      employees: { sec: document.getElementById('tabEmployees'), btn: document.getElementById('tabBtnEmployees') },
+      records: { sec: document.getElementById('tabRecords'), btn: document.getElementById('tabBtnRecords') },
+      settings: { sec: document.getElementById('tabSettings'), btn: document.getElementById('tabBtnSettings') }
+    };
 
-    if (tab === 'employees') {
-      tabEmp.classList.remove('hidden');
-      tabRec.classList.add('hidden');
-      btnEmp.className = 'py-3 px-5 font-black text-sm border-b-2 border-pln-cyan text-pln-cyan flex items-center space-x-2 transition-all';
-      btnRec.className = 'py-3 px-5 font-bold text-sm border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 transition-all';
-    } else {
-      tabEmp.classList.add('hidden');
-      tabRec.classList.remove('hidden');
-      btnRec.className = 'py-3 px-5 font-black text-sm border-b-2 border-pln-cyan text-pln-cyan flex items-center space-x-2 transition-all';
-      btnEmp.className = 'py-3 px-5 font-bold text-sm border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 transition-all';
+    for (const key of Object.keys(tabs)) {
+      const item = tabs[key];
+      if (!item.sec || !item.btn) continue;
+      if (key === tab) {
+        item.sec.classList.remove('hidden');
+        item.btn.className = 'py-3 px-5 font-black text-sm border-b-2 border-pln-cyan text-pln-cyan flex items-center space-x-2 transition-all';
+      } else {
+        item.sec.classList.add('hidden');
+        item.btn.className = 'py-3 px-5 font-bold text-sm border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 transition-all';
+      }
+    }
+
+    if (tab === 'settings') {
+      this.renderSettingsForm();
+    }
+  },
+
+  // ── PENGATURAN JAM KERJA FLEKSIBEL ──
+  renderSettingsForm() {
+    const inEl = document.getElementById('settingJamMasuk');
+    const outEl = document.getElementById('settingJamBukaPulang');
+    const lockEl = document.getElementById('settingLockEarlyOut');
+
+    if (inEl) inEl.value = this.settings.jamMasuk || '07:30';
+    if (outEl) outEl.value = this.settings.jamBukaPulang || '16:00';
+    if (lockEl) lockEl.checked = this.settings.lockEarlyOut !== false;
+
+    this.updateSettingsPreview();
+  },
+
+  updateSettingsPreview() {
+    const masuk = this.settings.jamMasuk || '07:30';
+    const pulang = this.settings.jamBukaPulang || '16:00';
+
+    const pInBadge = document.getElementById('previewJamMasukBadge');
+    const pIn1 = document.getElementById('previewJamMasukText');
+    const pIn2 = document.getElementById('previewJamMasukText2');
+    const pOutBadge = document.getElementById('previewJamPulangBadge');
+    const pOut1 = document.getElementById('previewJamPulangText');
+    const pOut2 = document.getElementById('previewJamPulangText2');
+
+    if (pInBadge) pInBadge.textContent = `${masuk} WIB`;
+    if (pIn1) pIn1.textContent = masuk;
+    if (pIn2) pIn2.textContent = masuk;
+
+    if (pOutBadge) pOutBadge.textContent = `${pulang} WIB`;
+    if (pOut1) pOut1.textContent = pulang;
+    if (pOut2) pOut2.textContent = pulang;
+  },
+
+  saveSettingsForm(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    const inEl = document.getElementById('settingJamMasuk');
+    const outEl = document.getElementById('settingJamBukaPulang');
+    const lockEl = document.getElementById('settingLockEarlyOut');
+
+    const jamMasuk = inEl ? inEl.value : '07:30';
+    const jamBukaPulang = outEl ? outEl.value : '16:00';
+    const lockEarlyOut = lockEl ? lockEl.checked : true;
+
+    if (!jamMasuk || !jamBukaPulang) {
+      alert('Mohon masukkan jam masuk dan jam buka pulang dengan format jam yang benar.');
+      return;
+    }
+
+    this.settings = {
+      jamMasuk,
+      jamBukaPulang,
+      lockEarlyOut
+    };
+    this.saveSettings();
+    this.updateSettingsPreview();
+
+    const alertEl = document.getElementById('settingSaveAlert');
+    const alertText = document.getElementById('settingSaveAlertText');
+    if (alertText) alertText.textContent = `Pengaturan jam kerja disimpan: Masuk batas ${jamMasuk} WIB, Pulang buka ${jamBukaPulang} WIB!`;
+    if (alertEl) {
+      alertEl.classList.remove('hidden');
+      setTimeout(() => {
+        alertEl.classList.add('hidden');
+      }, 4000);
+    }
+  },
+
+  resetSettingsDefault() {
+    if (!confirm('Kembalikan ketentuan jam kerja ke standar PLN (Batas Masuk 07:30 WIB, Buka Pulang 16:00 WIB)?')) {
+      return;
+    }
+    this.settings = {
+      jamMasuk: '07:30',
+      jamBukaPulang: '16:00',
+      lockEarlyOut: true
+    };
+    this.saveSettings();
+    this.renderSettingsForm();
+
+    const alertEl = document.getElementById('settingSaveAlert');
+    const alertText = document.getElementById('settingSaveAlertText');
+    if (alertText) alertText.textContent = 'Pengaturan berhasil direset ke standar PLN (07:30 & 16:00 WIB)!';
+    if (alertEl) {
+      alertEl.classList.remove('hidden');
+      setTimeout(() => {
+        alertEl.classList.add('hidden');
+      }, 4000);
     }
   },
 
