@@ -1,0 +1,5 @@
+# Proteksi Folder Data JSON agar tidak bisa diunduh langsung via URL publik
+<Files *.json>
+    Order Allow,Deny
+    Deny from all
+</Files>

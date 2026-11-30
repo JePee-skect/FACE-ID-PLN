@@ -153,9 +153,13 @@ const AdminApp = {
   },
 
   // ── SINKRONISASI SERVER REST API (Penyimpanan Permanen Multi-Device) ──
+  // Mendukung Hostinger (api.php) dan Local Node.js (/api/data)
   async syncFromServer() {
     try {
-      const res = await fetch('/api/data');
+      let res = await fetch('api.php?action=get');
+      if (!res.ok) {
+        res = await fetch('/api/data');
+      }
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.success) {
@@ -186,7 +190,7 @@ const AdminApp = {
           this.renderStats();
           this.renderEmployeesTable();
           this.renderRecordsTable();
-          console.log('⚡ PLN Admin: Sinkronisasi data server berhasil.');
+          console.log('⚡ PLN Admin: Sinkronisasi data cloud/server berhasil.');
         }
       }
     } catch (e) {
@@ -196,11 +200,18 @@ const AdminApp = {
 
   async syncToServer(payload) {
     try {
-      await fetch('/api/save', {
+      let res = await fetch('api.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
+      if (!res.ok) {
+        await fetch('/api/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      }
     } catch (e) {
       // Offline fallback
     }

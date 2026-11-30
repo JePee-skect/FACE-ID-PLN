@@ -179,20 +179,22 @@ const App = {
   },
 
   // ── SINKRONISASI SERVER REST API (Penyimpanan Permanen Multi-Device) ──
+  // Mendukung Hostinger (api.php) dan Local Node.js (/api/data)
   async syncFromServer() {
     try {
-      const res = await fetch('/api/data');
+      let res = await fetch('api.php?action=get');
+      if (!res.ok) {
+        res = await fetch('/api/data');
+      }
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.success) {
         let changed = false;
         if (Array.isArray(data.employees) && data.employees.length > 0) {
-          // Ambil dari server jika server memiliki data tersimpan
           this.employees = data.employees;
           localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
           changed = true;
         } else if (this.employees.length > 0) {
-          // Inisialisasi data server dari lokal
           this.syncToServer({ employees: this.employees });
         }
 
@@ -213,7 +215,7 @@ const App = {
         if (changed) {
           this.renderStats();
           this.renderLogTable();
-          console.log('⚡ PLN Kiosk: Sinkronisasi data server berhasil.');
+          console.log('⚡ PLN Kiosk: Sinkronisasi data cloud/server berhasil.');
         }
       }
     } catch (e) {
@@ -223,11 +225,20 @@ const App = {
 
   async syncToServer(payload) {
     try {
-      await fetch('/api/save', {
+      // Coba kirim ke api.php (Hostinger) terlebih dahulu
+      let res = await fetch('api.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
+      // Jika di local Node server, fallback ke /api/save
+      if (!res.ok) {
+        await fetch('/api/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      }
     } catch (e) {
       // Offline fallback
     }
