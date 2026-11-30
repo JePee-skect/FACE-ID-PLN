@@ -125,51 +125,7 @@
           <!-- Laser Scanning Line -->
           <div class="pln-scanline"></div>
 
-          <!-- SCANNER VIEWFINDER PROFESIONAL (Industrial AI Face Recognition Frame) -->
-          <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-15">
-            <div class="relative w-[220px] sm:w-[260px] h-[260px] sm:h-[300px] flex items-center justify-center">
-              
-              <!-- 4 Siku Target Presisi Kamera (Heavy-Duty Industrial Brackets) -->
-              <div class="absolute -top-1 -left-1 w-8 h-8 border-t-[3px] border-l-[3px] border-cyan-400 rounded-tl-xl shadow-[0_0_10px_#00a2b9]"></div>
-              <div class="absolute -top-1 -right-1 w-8 h-8 border-t-[3px] border-r-[3px] border-cyan-400 rounded-tr-xl shadow-[0_0_10px_#00a2b9]"></div>
-              <div class="absolute -bottom-1 -left-1 w-8 h-8 border-b-[3px] border-l-[3px] border-cyan-400 rounded-bl-xl shadow-[0_0_10px_#00a2b9]"></div>
-              <div class="absolute -bottom-1 -right-1 w-8 h-8 border-b-[3px] border-r-[3px] border-cyan-400 rounded-br-xl shadow-[0_0_10px_#00a2b9]"></div>
-
-              <!-- Bingkai Luar Presisi (Subtle Rounded Viewfinder Border) -->
-              <div class="absolute inset-0 rounded-2xl border border-cyan-500/25 bg-cyan-500/[0.02]"></div>
-
-              <!-- Target Reticle & Crosshair Minimalis & Futuristik -->
-              <svg viewBox="0 0 260 300" class="w-full h-full">
-                <!-- Sumbu Penjajaran Atas, Bawah, Kiri, Kanan -->
-                <line x1="130" y1="12" x2="130" y2="32" stroke="#00d8f6" stroke-width="2" stroke-linecap="round" class="opacity-90"/>
-                <line x1="130" y1="268" x2="130" y2="288" stroke="#00d8f6" stroke-width="2" stroke-linecap="round" class="opacity-90"/>
-                <line x1="12" y1="150" x2="32" y2="150" stroke="#00d8f6" stroke-width="2" stroke-linecap="round" class="opacity-90"/>
-                <line x1="228" y1="150" x2="248" y2="150" stroke="#00d8f6" stroke-width="2" stroke-linecap="round" class="opacity-90"/>
-
-                <!-- Titik Crosshair Penjajaran Tengah -->
-                <circle cx="130" cy="150" r="4" fill="none" stroke="#ffcc00" stroke-width="1.5" class="opacity-80"/>
-                <circle cx="130" cy="150" r="1.5" fill="#ffcc00" class="opacity-90"/>
-
-                <!-- Grid Sensor Corner Ticks -->
-                <line x1="38" y1="50" x2="48" y2="50" stroke="#00a2b9" stroke-width="1.2" class="opacity-60"/>
-                <line x1="212" y1="50" x2="222" y2="50" stroke="#00a2b9" stroke-width="1.2" class="opacity-60"/>
-                <line x1="38" y1="250" x2="48" y2="250" stroke="#00a2b9" stroke-width="1.2" class="opacity-60"/>
-                <line x1="212" y1="250" x2="222" y2="250" stroke="#00a2b9" stroke-width="1.2" class="opacity-60"/>
-              </svg>
-
-              <!-- Badge Status Atas (Industrial Header) -->
-              <div class="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-slate-900 border border-cyan-500/50 text-[10px] font-mono font-bold text-cyan-300 tracking-wider uppercase whitespace-nowrap shadow-md flex items-center space-x-1.5">
-                <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping"></span>
-                <span>BIOMETRIC SCANNER READY</span>
-              </div>
-
-              <!-- Badge Status Bawah -->
-              <div class="absolute -bottom-3 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-slate-900/90 border border-slate-700 text-[9px] font-mono text-slate-400 tracking-widest uppercase whitespace-nowrap">
-                AUTO DETECT 60 FPS
-              </div>
-
-            </div>
-          </div>
+          <!-- Dynamic Bounding Box & Landmarks digambar langsung oleh canvas cerdas -->
 
           <!-- Corner Brackets -->
           <div id="scannerBrackets" class="scanner-corners">

@@ -475,20 +475,100 @@ const App = {
     const { box, liveness } = detection;
     const isLive = liveness ? liveness.isLive : true;
 
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = isLive ? '#00a2b9' : '#f59e0b';
-    ctx.strokeRect(box.x, box.y, box.width, box.height);
+    // Koordinat bounding box
+    const x = box.x;
+    const y = box.y;
+    const bw = box.width;
+    const bh = box.height;
+    const cornerLen = Math.min(24, Math.floor(bw * 0.18));
 
-    // Render Box Header dengan Un-Mirroring agar teks tidak terbalik di canvas mirrored
+    // Warna tema biometrik PLN
+    const mainColor = isLive ? '#00d8f6' : '#f59e0b';
+    const glowColor = isLive ? 'rgba(0, 216, 246, 0.4)' : 'rgba(245, 158, 11, 0.4)';
+
+    ctx.save();
+    // Gambar bingkai luar sangat tipis
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = glowColor;
+    ctx.strokeRect(x, y, bw, bh);
+
+    // Gambar 4 Siku Elegan (Corner Reticles ala Apple Face ID / Vision Pro)
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = mainColor;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Top-Left
+    ctx.beginPath();
+    ctx.moveTo(x, y + cornerLen);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + cornerLen, y);
+    ctx.stroke();
+
+    // Top-Right
+    ctx.beginPath();
+    ctx.moveTo(x + bw - cornerLen, y);
+    ctx.lineTo(x + bw, y);
+    ctx.lineTo(x + bw, y + cornerLen);
+    ctx.stroke();
+
+    // Bottom-Left
+    ctx.beginPath();
+    ctx.moveTo(x, y + bh - cornerLen);
+    ctx.lineTo(x, y + bh);
+    ctx.lineTo(x + cornerLen, y + bh);
+    ctx.stroke();
+
+    // Bottom-Right
+    ctx.beginPath();
+    ctx.moveTo(x + bw - cornerLen, y + bh);
+    ctx.lineTo(x + bw, y + bh);
+    ctx.lineTo(x + bw, y + bh - cornerLen);
+    ctx.stroke();
+
+    // Titik Kalibrasi Tengah Wajah
+    ctx.fillStyle = mainColor;
+    ctx.beginPath();
+    ctx.arc(x + bw / 2, y + bh / 2, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Label Modern Melayang Rapi di Atas Box (dengan un-mirroring agar teks terbaca)
+    ctx.restore();
     ctx.save();
     ctx.translate(w, 0);
     ctx.scale(-1, 1);
-    const flippedX = w - (box.x + box.width);
-    ctx.fillStyle = isLive ? 'rgba(0, 162, 185, 0.95)' : 'rgba(245, 158, 11, 0.95)';
-    ctx.font = '700 13px Plus Jakarta Sans, sans-serif';
-    ctx.fillRect(flippedX, Math.max(0, box.y - 24), 185, 24);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(isLive ? '⚡ Wajah Asli Terverifikasi' : '🛡️ Anti-Spoof: Harap Berkedip', flippedX + 8, Math.max(16, box.y - 7));
+    const flippedX = w - (x + bw);
+
+    const labelText = isLive ? '✓ BIOMETRIK TERVERIFIKASI' : '⚠️ HARAP BERKEDIP';
+    const tagBg = isLive ? 'rgba(6, 24, 38, 0.88)' : 'rgba(40, 20, 5, 0.88)';
+    const tagBorder = isLive ? '#00d8f6' : '#f59e0b';
+    const tagText = isLive ? '#38bdf8' : '#fbbf24';
+
+    ctx.font = '700 11px Plus Jakarta Sans, sans-serif';
+    const textWidth = ctx.measureText(labelText).width;
+    const tagW = textWidth + 22;
+    const tagH = 22;
+    const tagY = Math.max(8, y - 28);
+    const tagX = flippedX + (bw - tagW) / 2;
+
+    // Background pill rounded
+    ctx.fillStyle = tagBg;
+    ctx.strokeStyle = tagBorder;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(tagX, tagY, tagW, tagH, 11);
+    ctx.fill();
+    ctx.stroke();
+
+    // Dot indicator
+    ctx.fillStyle = tagBorder;
+    ctx.beginPath();
+    ctx.arc(tagX + 8, tagY + 11, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Teks
+    ctx.fillStyle = tagText;
+    ctx.fillText(labelText, tagX + 16, tagY + 15);
     ctx.restore();
   },
 
