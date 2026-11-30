@@ -178,16 +178,23 @@ const App = {
     this.syncToServer({ records: this.records });
   },
 
-  // ── SINKRONISASI DATABASE MANDIRI FACE ID ──
+  // ── SINKRONISASI DATABASE SUPABASE MANDIRI FACE ID ──
   async syncFromServer() {
     try {
-      let res = await fetch('api.php?t=' + Date.now());
-      if (!res.ok) {
-        res = await fetch('/api/data?t=' + Date.now());
+      let data = null;
+      if (window.FaceIDSupabase) {
+        data = await window.FaceIDSupabase.fetchAll();
       }
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data && data.success) {
+      if (!data) {
+        let res = await fetch('api.php?t=' + Date.now());
+        if (!res.ok) res = await fetch('/api/data?t=' + Date.now());
+        if (res.ok) {
+          const json = await res.json();
+          if (json && json.success) data = json;
+        }
+      }
+
+      if (data) {
         let changed = false;
         if (Array.isArray(data.employees) && data.employees.length > 0) {
           this.employees = data.employees;
@@ -210,7 +217,7 @@ const App = {
         if (changed) {
           this.renderStats();
           this.renderLogTable();
-          console.log('⚡ PLN Kiosk: Sinkronisasi database mandiri berhasil.');
+          console.log('⚡ PLN Kiosk: Sinkronisasi database Supabase Mandiri berhasil.');
         }
       }
     } catch (e) {
@@ -220,11 +227,14 @@ const App = {
 
   async syncToServer(payload) {
     try {
-      await fetch('api.php', {
+      if (window.FaceIDSupabase) {
+        await window.FaceIDSupabase.saveAll(payload);
+      }
+      fetch('api.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      });
+      }).catch(() => {});
     } catch (e) {}
   },
 

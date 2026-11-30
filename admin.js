@@ -152,7 +152,8 @@ const AdminApp = {
     this.syncToServer({ records: this.records });
   },
 
-  // ── SINKRONISASI DATABASE MANDIRI FACE ID (100% TERPISAH DARI VISITOR) ──
+  // ── SINKRONISASI DATABASE SUPABASE MANDIRI FACE ID ──
+  // Project Khusus Face ID: https://jskazjdgoyzlktyjnepp.supabase.co
   async syncFromServer(silent = true) {
     const iconEl = document.getElementById('cloudSyncIcon');
     const textEl = document.getElementById('cloudSyncText');
@@ -160,20 +161,29 @@ const AdminApp = {
     if (textEl) textEl.textContent = 'Syncing...';
 
     try {
-      let res = await fetch('api.php?t=' + Date.now());
-      if (!res.ok) {
-        res = await fetch('/api/data?t=' + Date.now());
-      }
-      if (!res.ok) throw new Error('Server database mandiri belum siap');
+      let data = null;
 
-      const data = await res.json();
-      if (data && data.success) {
-        // Jika di server hosting sudah ada pegawai tersimpan, gunakan data server
+      // 1. Ambil langsung dari Supabase Database Mandiri Face ID
+      if (window.FaceIDSupabase) {
+        data = await window.FaceIDSupabase.fetchAll();
+      }
+
+      // 2. Fallback api.php
+      if (!data) {
+        let res = await fetch('api.php?t=' + Date.now());
+        if (!res.ok) res = await fetch('/api/data?t=' + Date.now());
+        if (res.ok) {
+          const json = await res.json();
+          if (json && json.success) data = json;
+        }
+      }
+
+      if (data) {
         if (Array.isArray(data.employees) && data.employees.length > 0) {
           this.employees = data.employees;
           localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
         } else if (this.employees.length > 0) {
-          // Jika server masih kosong tapi di Laptop ada pegawai, upload data laptop ke server mandiri!
+          // Jika Supabase masih kosong, upload Syifa & Javier dari laptop ini!
           await this.syncToServer({
             employees: this.employees,
             records: this.records,
@@ -200,16 +210,16 @@ const AdminApp = {
         if (textEl) textEl.textContent = 'Tersinkron';
 
         if (!silent) {
-          alert(`✓ Sinkronisasi Database Mandiri Sukses!\n\nJumlah Pegawai: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} log\n\nDatabase 100% mandiri untuk Face ID PLN (terpisah dari Web Visitor).`);
+          alert(`✓ Sinkronisasi Cloud Berhasil!\n\nDatabase: Supabase Mandiri Face ID (jskazjdgoyzlktyjnepp)\nJumlah Pegawai: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} log\n\nData sekarang sudah 100% tersimpan di Cloud Database mandiri!`);
         }
-        console.log('⚡ PLN Admin: Sinkronisasi database mandiri sukses.');
+        console.log('⚡ PLN Admin: Sinkronisasi Supabase Mandiri berhasil.');
       }
     } catch (e) {
       console.warn('Sync gagal:', e);
       if (iconEl) iconEl.textContent = '☁️';
       if (textEl) textEl.textContent = 'Sync Cloud';
       if (!silent) {
-        alert('Gagal sinkronisasi ke server: ' + (e.message || e));
+        alert('Gagal sinkronisasi ke cloud: ' + (e.message || e));
       }
     }
   },
@@ -220,7 +230,7 @@ const AdminApp = {
     if (iconEl) iconEl.textContent = '⏳';
     if (textEl) textEl.textContent = 'Mengirim...';
 
-    // Kirim data laptop ke server mandiri
+    // 1. Simpan Syifa & Javier ke Supabase Database Mandiri
     const saveRes = await this.syncToServer({
       employees: this.employees,
       records: this.records,
@@ -232,29 +242,25 @@ const AdminApp = {
     } else {
       if (iconEl) iconEl.textContent = '☁️';
       if (textEl) textEl.textContent = 'Sync Cloud';
-      alert('Gagal mengirim data ke server. Pastikan api.php sudah ter-deploy di Hostinger.');
+      alert('Tabel database di Supabase baru belum dibuat. Silakan buat tabel di Supabase Dashboard (lihat panduan).');
     }
   },
 
   async syncToServer(payload) {
     try {
-      let res = await fetch('api.php', {
+      let saved = false;
+      // 1. Simpan ke Supabase Proyek Mandiri
+      if (window.FaceIDSupabase) {
+        saved = await window.FaceIDSupabase.saveAll(payload);
+      }
+      // 2. Backup juga ke server lokal/hosting
+      fetch('api.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
-      });
-      if (res.ok) {
-        return await res.json();
-      }
-      let res2 = await fetch('/api/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      if (res2.ok) {
-        return await res2.json();
-      }
-      return null;
+      }).catch(() => {});
+
+      return { success: saved };
     } catch (e) {
       return null;
     }
