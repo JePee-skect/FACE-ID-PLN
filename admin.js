@@ -33,7 +33,14 @@ const AdminApp = {
     this.renderEmployeesTable();
     this.renderRecordsTable();
     this.renderSettingsForm();
-    this.syncFromServer(); // Sinkronisasi otomatis data permanen dari Server
+
+    // 1. Sinkronisasi Pertama Kali Saat Web Dibuka
+    this.syncFromServer();
+
+    // 2. Real-Time Background Auto-Sync Tanpa Pencet Tombol (Setiap 4 Detik)
+    setInterval(() => {
+      this.syncFromServer(true);
+    }, 4000);
 
     if (window.faceEngine) {
       window.faceEngine.init().then(() => {
@@ -121,6 +128,11 @@ const AdminApp = {
   saveEmployees() {
     localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
     this.syncToServer({ employees: this.employees });
+  },
+
+  saveRecords() {
+    localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
+    this.syncToServer({ records: this.records });
   },
 
   // Auto-Regenerasi Deskriptor LBP v4.0 dari Foto Wajah Pegawai Tersimpan

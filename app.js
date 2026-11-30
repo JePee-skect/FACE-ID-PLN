@@ -47,6 +47,11 @@ const App = {
     this.initAudioUnlock();
     this.syncFromServer(); // Sinkronisasi otomatis data permanen dari Server
 
+    // Auto-Sync Background di Kiosk (Setiap 5 Detik agar HP/Tablet Kiosk Selalu Fresh)
+    setInterval(() => {
+      this.syncFromServer();
+    }, 5000);
+
     if (window.faceEngine) {
       window.faceEngine.init().then(() => {
         console.log('⚡ PLN FaceID: Engine Biometrik Siap.');
