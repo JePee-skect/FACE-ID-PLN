@@ -1,56 +1,82 @@
 /**
- * PLN PUSHARLIS - Ultra-Fast Biometric Face Engine
- * Dioptimalkan untuk 60 FPS, Latensi Rendah (<10ms), Anti-Lag & Verifikasi Instan
- * v3.0 - High-Speed Differential Biometrics dengan Zero-Mean Centering & Anti-Spoofing Cepat
+ * PLN PUSHARLIS - Biometric Face Engine v5.0
+ * Menggunakan Deep Neural Network ResNet-34 (faceRecognitionNet 128-D) + 68 Face Landmarks
+ * Dikombinasikan dengan Tracking 60 FPS Non-Blocking & Liveness Anti-Spoofing.
  */
 
 class FaceEngine {
   constructor() {
     this.nativeDetector = null;
     this.isFaceApiReady = false;
+    this.isRecognitionReady = false;
     this.faceApiInstance = null;
+    this.initPromise = null;
 
     // Pre-allocated canvases untuk performa ultra-tinggi & bebas garbage collection
-    this.cropCanvas = document.createElement('canvas');
-    this.cropCanvas.width = 64;
-    this.cropCanvas.height = 64;
-    this.cropCtx = this.cropCanvas.getContext('2d', { willReadFrequently: true });
+    this.neuralCanvas = document.createElement('canvas');
+    this.neuralCtx = this.neuralCanvas.getContext('2d', { willReadFrequently: true });
 
     this.eyeCanvas = document.createElement('canvas');
     this.eyeCanvas.width = 32;
     this.eyeCanvas.height = 16;
     this.eyeCtx = this.eyeCanvas.getContext('2d', { willReadFrequently: true });
 
+    // State caching non-blocking untuk 128-D neural embedding saat live scan
+    this.cachedNeuralDescriptor = null;
+    this.lastNeuralExtractAt = 0;
+    this.isExtractingNeural = false;
+    this.lastFaceCenter = null;
+
     this.initNativeDetector();
   }
 
-  // 1. Inisialisasi Native Shape Detection API (Chrome & Edge Hardware Accelerated)
+  // 1. Inisialisasi Native Shape Detection API (Chrome & Edge Hardware Accelerated untuk tracking box cepat)
   initNativeDetector() {
     if (typeof window !== 'undefined' && 'FaceDetector' in window) {
       try {
         this.nativeDetector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 1 });
-        console.log('⚡ PLN FaceID: Menggunakan Hardware Accelerated FaceDetector (C++ Native)');
+        console.log('⚡ PLN FaceID: Hardware Accelerated FaceDetector aktif.');
       } catch (e) {
         this.nativeDetector = null;
       }
     }
   }
 
-  // 2. Inisialisasi Face-API jika tersedia di CDN (Mode Cepat 160px)
+  // 2. Inisialisasi Lengkap 3 Model AI (@vladmandic/face-api):
+  //    - tinyFaceDetector (deteksi posisi wajah cepat)
+  //    - faceLandmark68TinyNet (penyelarasan 68 titik anatomi mata/hidung/bibir/rahang)
+  //    - faceRecognitionNet (ResNet-34 128-D biometric identity vector)
   async init() {
-    try {
-      if (typeof window.faceapi !== 'undefined') {
+    if (this.initPromise) return this.initPromise;
+
+    this.initPromise = (async () => {
+      try {
+        if (typeof window.faceapi === 'undefined') {
+          console.warn('⚡ PLN FaceID: Library face-api belum termuat.');
+          return false;
+        }
+
         this.faceApiInstance = window.faceapi;
         const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
-        await this.faceApiInstance.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+
+        await Promise.all([
+          this.faceApiInstance.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+          this.faceApiInstance.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL),
+          this.faceApiInstance.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+        ]);
+
         this.isFaceApiReady = true;
-        console.log('⚡ PLN FaceID: Face-API Ultra-Fast Neural Network Siap (60 FPS Mode).');
+        this.isRecognitionReady = true;
+        console.log('⚡ PLN FaceID: AI Neural Network 128-D (ResNet-34 + 68 Landmarks) Siap.');
         return true;
+      } catch (e) {
+        console.warn('⚡ PLN FaceID: Gagal memuat model AI Neural:', e);
+        this.initPromise = null; // Izinkan retry jika jaringan sempat putus
+        return false;
       }
-    } catch (e) {
-      console.warn('⚡ PLN FaceID: Beroperasi dengan Native High-Speed Computer Vision.');
-    }
-    return true;
+    })();
+
+    return this.initPromise;
   }
 
   // Validasi Geometri Bounding Box Wajah (Mencegah Dinding / Monitor Terdeteksi)
@@ -61,273 +87,261 @@ class FaceEngine {
     // Wajah manusia berkisar dari kotak s/d agak lonjong (0.65 - 1.65)
     if (aspect < 0.65 || aspect > 1.65) return false;
 
-    // Tidak boleh mencakup lebih dari 90% layar (menolak seisi ruangan/dinding)
+    // Tidak boleh mencakup lebih dari 90% layar
     if (box.width > vw * 0.90 || box.height > vh * 0.90) return false;
 
-    // Tidak boleh terlalu kecil (noise di bawah 40px)
+    // Tidak boleh terlalu kecil
     if (box.width < 40 || box.height < 40) return false;
 
     return true;
   }
 
-  // Deteksi Wajah Instan Multi-Tier (<10ms, Solid 60 FPS)
-  async detectFace(video, overlayCanvas) {
+  // Deteksi Wajah Real-Time 60 FPS + Ekstraksi Neural Descriptor Asinkron Non-Blocking
+  async detectFace(video) {
     if (!video || video.readyState < 2 || video.paused || video.ended) return null;
 
     const vw = video.videoWidth || 640;
     const vh = video.videoHeight || 480;
+    let box = null;
+    let score = 0.95;
 
-    // TIER 1: Native Chromium FaceDetector (~3ms, Hardware Accelerated C++)
+    // TIER 1: Native Chromium FaceDetector (~3ms)
     if (this.nativeDetector) {
       try {
         const detectedFaces = await this.nativeDetector.detect(video);
         if (detectedFaces && detectedFaces.length > 0) {
           const f = detectedFaces[0].boundingBox;
-          const box = {
+          const candidateBox = {
             x: Math.max(0, f.x),
             y: Math.max(0, f.y),
             width: Math.min(vw - f.x, f.width),
             height: Math.min(vh - f.y, f.height)
           };
-          if (this.validateFaceGeometry(box, vw, vh)) {
-            const descriptor = this.extractFastDescriptor(video, box);
-            const liveness = this.checkLiveness(video, box);
-            return { box, score: 0.98, descriptor, liveness };
+          if (this.validateFaceGeometry(candidateBox, vw, vh)) {
+            box = candidateBox;
+            score = 0.98;
           }
         }
-      } catch (err) {
-        // Fallback ke Tier 2
-      }
+      } catch (err) {}
     }
 
-    // TIER 2: Face-API Neural Network (TinyFaceDetector 160px Ultra-Cepat ~8ms)
-    if (this.isFaceApiReady && this.faceApiInstance) {
+    // TIER 2: Face-API TinyFaceDetector (160px ~8ms)
+    if (!box && this.isFaceApiReady && this.faceApiInstance) {
       try {
         const options = new this.faceApiInstance.TinyFaceDetectorOptions({
           inputSize: 160,
-          scoreThreshold: 0.35
+          scoreThreshold: 0.38
         });
 
         const res = await this.faceApiInstance.detectSingleFace(video, options);
         if (res && res.box) {
-          const { box } = res;
-          const cleanBox = {
-            x: Math.max(0, box.x),
-            y: Math.max(0, box.y),
-            width: Math.min(vw - box.x, box.width),
-            height: Math.min(vh - box.y, box.height)
+          const candidateBox = {
+            x: Math.max(0, res.box.x),
+            y: Math.max(0, res.box.y),
+            width: Math.min(vw - res.box.x, res.box.width),
+            height: Math.min(vh - res.box.y, res.box.height)
           };
-          if (this.validateFaceGeometry(cleanBox, vw, vh)) {
-            const descriptor = this.extractFastDescriptor(video, cleanBox);
-            const liveness = this.checkLiveness(video, cleanBox);
-            return {
-              box: cleanBox,
-              score: res.score || 0.95,
-              descriptor,
-              liveness
-            };
+          if (this.validateFaceGeometry(candidateBox, vw, vh)) {
+            box = candidateBox;
+            score = res.score || 0.95;
           }
         }
-      } catch (e) {
-        // Fallback
-      }
+      } catch (e) {}
     }
 
-    // JIKA TIDAK ADA WAJAH: RETURN NULL
-    this.resetLiveness();
+    if (!box) {
+      this.resetTracking();
+      return null;
+    }
+
+    // Cek kontinuitas wajah (jika orang berganti / bergeser drastis, reset descriptor cache!)
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const now = Date.now();
+
+    if (this.lastFaceCenter) {
+      const distMoved = Math.hypot(cx - this.lastFaceCenter.x, cy - this.lastFaceCenter.y);
+      if (distMoved > box.width * 0.6) {
+        this.cachedNeuralDescriptor = null;
+      }
+    }
+    this.lastFaceCenter = { x: cx, y: cy };
+
+    if (this.cachedNeuralDescriptor && now - this.lastNeuralExtractAt > 1200) {
+      this.cachedNeuralDescriptor = null;
+    }
+
+    // Jalankan ekstraksi 128-D Neural Embedding secara background non-blocking (tiap ~250ms)
+    if (
+      this.isRecognitionReady &&
+      !this.isExtractingNeural &&
+      (!this.cachedNeuralDescriptor || now - this.lastNeuralExtractAt > 250)
+    ) {
+      this.triggerBackgroundNeuralExtraction(video);
+    }
+
+    const liveness = this.checkLiveness(video, box);
+
+    return {
+      box,
+      score,
+      descriptor: this.cachedNeuralDescriptor,
+      descVersion: this.cachedNeuralDescriptor ? 5 : 0,
+      isNeuralReady: this.isRecognitionReady,
+      liveness
+    };
+  }
+
+  // Salin frame ke canvas kecil (max 480px) dan jalankan ResNet-34 tanpa memblokir loop 60 FPS
+  triggerBackgroundNeuralExtraction(video) {
+    if (!this.isRecognitionReady || !this.faceApiInstance || this.isExtractingNeural) return;
+    const vw = video.videoWidth || 640;
+    const vh = video.videoHeight || 480;
+    if (!vw || !vh) return;
+
+    this.isExtractingNeural = true;
+
+    const scale = Math.min(1, 480 / vw);
+    const tw = Math.round(vw * scale);
+    const th = Math.round(vh * scale);
+
+    if (this.neuralCanvas.width !== tw || this.neuralCanvas.height !== th) {
+      this.neuralCanvas.width = tw;
+      this.neuralCanvas.height = th;
+    }
+    this.neuralCtx.drawImage(video, 0, 0, tw, th);
+
+    const options = new this.faceApiInstance.TinyFaceDetectorOptions({
+      inputSize: 224,
+      scoreThreshold: 0.30
+    });
+
+    this.faceApiInstance
+      .detectSingleFace(this.neuralCanvas, options)
+      .withFaceLandmarks(true)
+      .withFaceDescriptor()
+      .then((res) => {
+        if (res && res.descriptor && res.descriptor.length === 128) {
+          this.cachedNeuralDescriptor = Array.from(res.descriptor);
+          this.lastNeuralExtractAt = Date.now();
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.isExtractingNeural = false;
+      });
+  }
+
+  // Ekstraksi Neural 128-D Penuh untuk Foto Registrasi & Migrasi Foto Pegawai Lama
+  async extractNeuralDescriptorFromSource(source) {
+    if (!source) return null;
+    await this.init();
+    if (!this.isRecognitionReady || !this.faceApiInstance) return null;
+
+    try {
+      const sw = source.videoWidth || source.naturalWidth || source.width || 480;
+      const sh = source.videoHeight || source.naturalHeight || source.height || 480;
+      if (!sw || !sh) return null;
+
+      // Normalisasi resolusi agar TinyFaceDetector konsisten & presisi
+      const maxDim = 640;
+      const scale = Math.min(1, maxDim / Math.max(sw, sh));
+      const tw = Math.max(160, Math.round(sw * scale));
+      const th = Math.max(160, Math.round(sh * scale));
+
+      const c = document.createElement('canvas');
+      c.width = tw;
+      c.height = th;
+      c.getContext('2d').drawImage(source, 0, 0, tw, th);
+
+      const configs = [
+        { inputSize: 320, scoreThreshold: 0.25 },
+        { inputSize: 416, scoreThreshold: 0.15 },
+        { inputSize: 224, scoreThreshold: 0.10 }
+      ];
+
+      for (const cfg of configs) {
+        const opts = new this.faceApiInstance.TinyFaceDetectorOptions(cfg);
+        const res = await this.faceApiInstance
+          .detectSingleFace(c, opts)
+          .withFaceLandmarks(true)
+          .withFaceDescriptor();
+
+        if (res && res.descriptor && res.descriptor.length === 128) {
+          return Array.from(res.descriptor);
+        }
+      }
+    } catch (e) {
+      console.warn('Gagal ekstraksi neural descriptor:', e);
+    }
+
     return null;
   }
 
-  // Ekstraksi 128-D Biometric LBP (Local Binary Patterns) + Spatial Histograms
-  // Invariant terhadap pencahayaan ruangan, akurasi tinggi, membedakan tekstur & anatomi wajah (<1ms)
-  extractFastDescriptor(videoOrCanvas, box) {
-    const desc = new Array(128).fill(0);
-    try {
-      const b = box || {
-        x: 0,
-        y: 0,
-        width: videoOrCanvas.videoWidth || videoOrCanvas.width || 320,
-        height: videoOrCanvas.videoHeight || videoOrCanvas.height || 240
-      };
-
-      // 1. Gambar wajah ke canvas 64x64
-      this.cropCtx.drawImage(videoOrCanvas, b.x, b.y, b.width, b.height, 0, 0, 64, 64);
-      const img = this.cropCtx.getImageData(0, 0, 64, 64).data;
-
-      // 2. Konversi ke Grayscale Luminance
-      const gray = new Float32Array(64 * 64);
-      for (let i = 0; i < 64 * 64; i++) {
-        const idx = i * 4;
-        gray[i] = 0.299 * img[idx] + 0.587 * img[idx + 1] + 0.114 * img[idx + 2];
-      }
-
-      // 3. Local Binary Patterns (LBP) & Gradient Orientation across 16 Spatial Cells (4x4 Grid)
-      for (let cy = 0; cy < 4; cy++) {
-        for (let cx = 0; cx < 4; cx++) {
-          const cellIdx = cy * 4 + cx; // 0 s/d 15
-          let lbpSum = 0;
-          let hGradSum = 0;
-          let vGradSum = 0;
-          let diagGradSum = 0;
-          let contrastSum = 0;
-          let minVal = 255;
-          let maxVal = 0;
-
-          const startY = cy * 16;
-          const startX = cx * 16;
-
-          for (let y = startY + 1; y < startY + 15; y++) {
-            for (let x = startX + 1; x < startX + 15; x++) {
-              const c = gray[y * 64 + x];
-              if (c < minVal) minVal = c;
-              if (c > maxVal) maxVal = c;
-
-              // 8-neighbor LBP (Local Binary Pattern)
-              let pattern = 0;
-              if (gray[(y - 1) * 64 + (x - 1)] >= c) pattern |= 1;
-              if (gray[(y - 1) * 64 + x] >= c) pattern |= 2;
-              if (gray[(y - 1) * 64 + (x + 1)] >= c) pattern |= 4;
-              if (gray[y * 64 + (x + 1)] >= c) pattern |= 8;
-              if (gray[(y + 1) * 64 + (x + 1)] >= c) pattern |= 16;
-              if (gray[(y + 1) * 64 + x] >= c) pattern |= 32;
-              if (gray[(y + 1) * 64 + (x - 1)] >= c) pattern |= 64;
-              if (gray[y * 64 + (x - 1)] >= c) pattern |= 128;
-              lbpSum += pattern;
-
-              // Gradients
-              const dx = gray[y * 64 + (x + 1)] - gray[y * 64 + (x - 1)];
-              const dy = gray[(y + 1) * 64 + x] - gray[(y - 1) * 64 + x];
-              hGradSum += Math.abs(dx);
-              vGradSum += Math.abs(dy);
-              diagGradSum += Math.abs(gray[(y + 1) * 64 + (x + 1)] - gray[(y - 1) * 64 + (x - 1)]);
-              contrastSum += Math.abs(dx) + Math.abs(dy);
-            }
-          }
-
-          const count = 14 * 14;
-          const base = cellIdx * 8;
-          desc[base + 0] = lbpSum / (count * 255);
-          desc[base + 1] = hGradSum / (count * 128);
-          desc[base + 2] = vGradSum / (count * 128);
-          desc[base + 3] = diagGradSum / (count * 128);
-          desc[base + 4] = contrastSum / (count * 255);
-          desc[base + 5] = (maxVal - minVal) / 255;
-          desc[base + 6] = (maxVal + minVal) / 510;
-          desc[base + 7] = (hGradSum - vGradSum) / (count * 128);
-        }
-      }
-
-      // 4. ZERO-MEAN NORMALIZATION: Hilangkan bias pencahayaan global
-      let mean = 0;
-      for (let i = 0; i < 128; i++) mean += desc[i];
-      mean /= 128;
-      for (let i = 0; i < 128; i++) desc[i] -= mean;
-
-      // 5. Normalisasi L2 Unit Vector
-      let norm = 0;
-      for (let i = 0; i < 128; i++) norm += desc[i] * desc[i];
-      norm = Math.sqrt(norm) || 1;
-      for (let i = 0; i < 128; i++) desc[i] /= norm;
-    } catch (e) {
-      console.warn('Descriptor extraction fallback:', e);
-    }
-
-    return desc;
+  // Ekstrak deskriptor neural dari elemen gambar (HTMLImageElement)
+  async extractDescriptorFromImage(imgElement) {
+    return this.extractNeuralDescriptorFromSource(imgElement);
   }
 
-  // Ekstrak deskriptor dari elemen gambar (HTMLImageElement)
-  extractDescriptorFromImage(imgElement) {
-    if (!imgElement) return null;
-    try {
-      const w = imgElement.naturalWidth || imgElement.width || 320;
-      const h = imgElement.naturalHeight || imgElement.height || 240;
-      const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
-      const ctx = c.getContext('2d');
-      ctx.drawImage(imgElement, 0, 0, w, h);
-      return this.extractFastDescriptor(c, { x: 0, y: 0, width: w, height: h });
-    } catch (e) {
-      return null;
-    }
-  }
+  // Pencocokan Biometrik Presisi Tinggi dengan Euclidean Distance (ResNet-34 128-D)
+  // Memastikan Javier tidak akan pernah tertukar dengan Syifa meskipun latar belakang & cahaya sama
+  findBestMatch(currentDesc, employees, threshold = 0.48, currentDescVersion = 5) {
+    // Tolak pencocokan jika descriptor bukan Neural v5 128-D
+    if (!currentDesc || currentDescVersion < 5 || currentDesc.length !== 128) return null;
+    if (!employees || employees.length === 0) return null;
 
-  // Alias untuk kompatibilitas mundur
-  extractDescriptor(videoOrCanvas, box) {
-    return this.extractFastDescriptor(videoOrCanvas, box);
-  }
-
-  // Pencocokan Biometrik Presisi Tinggi dengan Margin Diskriminasi Ketat (<1ms)
-  // Mencegah salah kenali orang lain (misal Javier tidak akan pernah tertukar dengan Syifa)
-  findBestMatch(currentDesc, employees, threshold = 0.65) {
-    if (!currentDesc || !employees || employees.length === 0) return null;
-
-    // Normalisasi vector pencarian ke unit zero-mean
-    let a = Array.from(currentDesc);
-    const aAllPositive = a.every((v) => v >= 0);
-    if (aAllPositive) {
-      const meanA = a.reduce((s, v) => s + v, 0) / a.length;
-      a = a.map((v) => v - meanA);
-    }
-    const normA = Math.sqrt(a.reduce((s, v) => s + v * v, 0)) || 1;
-    a = a.map((v) => v / normA);
-
-    let candidates = [];
+    const candidates = [];
 
     for (const emp of employees) {
-      if (!emp.faceDescriptor || !Array.isArray(emp.faceDescriptor) || emp.faceDescriptor.length !== 128) {
+      // Hanya bandingkan dengan pegawai yang sudah memiliki Neural Descriptor v5
+      if (
+        !emp.descVersion ||
+        emp.descVersion < 5 ||
+        !emp.faceDescriptor ||
+        !Array.isArray(emp.faceDescriptor) ||
+        emp.faceDescriptor.length !== 128
+      ) {
         continue;
       }
 
-      let b = Array.from(emp.faceDescriptor);
-      const bAllPositive = b.every((v) => v >= 0);
-
-      // Jika data tersimpan format lama (semua positif), zero-mean secara otomatis on-the-fly
-      if (bAllPositive) {
-        const meanB = b.reduce((s, v) => s + v, 0) / b.length;
-        b = b.map((v) => v - meanB);
-      }
-      const normB = Math.sqrt(b.reduce((s, v) => s + v * v, 0)) || 1;
-      b = b.map((v) => v / normB);
-
-      // Cosine Similarity (Dot Product unit vector)
-      let dot = 0;
+      // Hitung Euclidean Distance (L2 Norm) standar ResNet-34 face-api
+      let sumSq = 0;
       for (let i = 0; i < 128; i++) {
-        dot += a[i] * b[i];
+        const diff = currentDesc[i] - emp.faceDescriptor[i];
+        sumSq += diff * diff;
       }
+      const distance = Math.sqrt(sumSq);
 
       candidates.push({
         employee: emp,
-        similarity: dot
+        distance
       });
     }
 
     if (candidates.length === 0) return null;
 
-    // Urutkan kandidat dari kemiripan tertinggi ke terendah
-    candidates.sort((c1, c2) => c2.similarity - c1.similarity);
-
+    // Urutkan dari jarak terdekat (terkecil = paling mirip)
+    candidates.sort((c1, c2) => c1.distance - c2.distance);
     const best = candidates[0];
 
-    // ── MARGIN DISKRIMINASI KETAT (Mencegah Salah Orang) ──
-    // Jika ada lebih dari 1 pegawai terdaftar, periksa margin kemenangan antara juara 1 dan 2
+    // ── MARGIN DISKRIMINASI KETAT (Anti Salah Orang) ──
     if (candidates.length > 1) {
       const second = candidates[1];
-      const margin = best.similarity - second.similarity;
+      const margin = second.distance - best.distance;
 
-      // Jika selisih antara kandidat 1 dan 2 terlalu tipis (< 0.05), ini ambigu / ragu-ragu.
-      // Tolak pencocokan agar tidak salah panggil nama orang lain!
-      if (margin < 0.05 && best.similarity < 0.85) {
+      // Jika jarak kandidat #1 dan #2 terlalu mepet (< 0.06) dan jarak > 0.36, tolak agar tidak salah nama
+      if (margin < 0.06 && best.distance > 0.36) {
         return null;
       }
     }
 
-    if (best.similarity >= threshold) {
-      const confidence = Math.max(75, Math.min(99, Math.round(best.similarity * 100)));
+    if (best.distance <= threshold) {
+      // Konversi distance (0.15 - 0.48) menjadi persentase keyakinan (75% - 99%)
+      const confidence = Math.max(75, Math.min(99, Math.round((1.20 - best.distance) * 100)));
       return {
         employee: best.employee,
         confidence,
-        similarity: best.similarity
+        distance: best.distance
       };
     }
 
@@ -347,7 +361,6 @@ class FaceEngine {
   }
 
   // ── LIVENESS & ANTI-SPOOFING ENGINE CEPAT (<0.5ms) ──
-  // Mendeteksi mikro-motion dinamis & kedipan mata alami tanpa delay
   checkLiveness(video, box) {
     if (!video || video.readyState < 2 || !box) {
       return { isLive: false, score: 0, reason: 'Menunggu frame kamera...' };
@@ -367,7 +380,6 @@ class FaceEngine {
     const now = Date.now();
 
     try {
-      // Ekstrak zona mata ke pre-allocated eyeCanvas (32x16)
       const eyeX = box.x + box.width * 0.15;
       const eyeY = box.y + box.height * 0.20;
       const eyeW = box.width * 0.70;
@@ -378,11 +390,10 @@ class FaceEngine {
 
       let eyeLuminance = 0;
       for (let i = 0; i < eyeData.length; i += 4) {
-        eyeLuminance += (0.299 * eyeData[i] + 0.587 * eyeData[i + 1] + 0.114 * eyeData[i + 2]);
+        eyeLuminance += 0.299 * eyeData[i] + 0.587 * eyeData[i + 1] + 0.114 * eyeData[i + 2];
       }
-      eyeLuminance /= (32 * 16 * 255);
+      eyeLuminance /= 32 * 16 * 255;
 
-      // Deteksi kedipan
       if (state.lastEyeLuminance !== null && state.blinkCooldown <= 0) {
         const eyeDiff = Math.abs(eyeLuminance - state.lastEyeLuminance);
         if (eyeDiff > 0.035) {
@@ -393,7 +404,6 @@ class FaceEngine {
       state.lastEyeLuminance = eyeLuminance;
       if (state.blinkCooldown > 0) state.blinkCooldown--;
 
-      // Analisis Temporal Mikro-Motion Cepat (cukup 3 frame ~50ms di 60 FPS)
       state.frames.push({ time: now, luminance: eyeLuminance });
       if (state.frames.length > 12) state.frames.shift();
 
@@ -404,7 +414,6 @@ class FaceEngine {
         }
         const avgMotion = sumDelta / state.frames.length;
 
-        // Wajah hidup memiliki variasi mikro alami > 0.0018
         if (state.blinks >= 1 || avgMotion > 0.0018) {
           state.isLiveState = true;
           return {
@@ -427,6 +436,12 @@ class FaceEngine {
     } catch (e) {
       return { isLive: true, score: 85, reason: 'Analisis Standar' };
     }
+  }
+
+  resetTracking() {
+    this.cachedNeuralDescriptor = null;
+    this.lastFaceCenter = null;
+    this.resetLiveness();
   }
 
   resetLiveness() {

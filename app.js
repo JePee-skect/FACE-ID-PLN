@@ -15,6 +15,9 @@ const App = {
   // Pelacak Peringatan Duplikasi (Hanya Tepat 1 Kali Muncul per Pegawai/Hari/Mode)
   warnedKeys: new Set(),
   warningTimeout: null,
+  lastLocalMutationAt: 0,
+  isRefreshingDescriptors: false,
+  lastMatchRequestAt: 0,
 
   // Data Pegawai & Riwayat Presensi
   employees: [],
@@ -35,6 +38,40 @@ const App = {
     return `${year}-${month}-${day}`;
   },
 
+  escapeHtml(value) {
+    const entities = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    };
+    return String(value == null ? '' : value).replace(/[&<>"']/g, (char) => entities[char]);
+  },
+
+  isRecordForEmployee(record, employee) {
+    if (record.nip && employee.nip) {
+      return String(record.nip) === String(employee.nip);
+    }
+    return String(record.name || '').trim().toLowerCase() === String(employee.name || '').trim().toLowerCase();
+  },
+
+  getEmployeeIdentity(employee) {
+    return employee.nip
+      ? `nip:${String(employee.nip).trim().toLowerCase()}`
+      : `name:${String(employee.name || '').trim().toLowerCase()}`;
+  },
+
+  getPublicEmployeeData(employee) {
+    const { faceDescriptor, descVersion, photo, ...publicData } = employee;
+    return publicData;
+  },
+
+  getPublicRecordData(record) {
+    const { snapshot, ...publicData } = record;
+    return publicData;
+  },
+
   init() {
     this.loadStorage();
     this.refreshDescriptorsFromPhotos();
@@ -53,8 +90,11 @@ const App = {
     }, 2500);
 
     if (window.faceEngine) {
-      window.faceEngine.init().then(() => {
-        console.log('⚡ PLN FaceID: Engine Biometrik Siap.');
+      window.faceEngine.init().then((ready) => {
+        if (ready) {
+          console.log('⚡ PLN FaceID: Engine Biometrik AI Neural Siap.');
+          this.refreshDescriptorsFromPhotos();
+        }
       });
     }
   },
@@ -79,7 +119,8 @@ const App = {
     const savedEmp = localStorage.getItem('pln_pusharlis_employees');
     if (savedEmp) {
       try {
-        this.employees = JSON.parse(savedEmp);
+        this.employees = JSON.parse(savedEmp).map((employee) => this.getPublicEmployeeData(employee));
+        localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
       } catch (e) {
         this.employees = [];
       }
@@ -90,11 +131,15 @@ const App = {
     const savedRec = localStorage.getItem('pln_pusharlis_records');
     if (savedRec) {
       try {
-        this.records = JSON.parse(savedRec);
+        this.records = JSON.parse(savedRec).map((record) => this.getPublicRecordData(record));
+        localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
         // Otomatis bersihkan duplikasi: 1 orang hanya 1 kali IN dan 1 kali OUT per hari
         const seen = new Set();
         this.records = this.records.filter((r) => {
-          const key = `${r.date}_${(r.name || r.nip || '').trim().toLowerCase()}_${r.mode}`;
+          const identity = r.nip
+            ? `nip:${String(r.nip).trim().toLowerCase()}`
+            : `name:${String(r.name || '').trim().toLowerCase()}`;
+          const key = `${r.date}_${identity}_${r.mode}`;
           if (seen.has(key)) return false;
           seen.add(key);
           return true;
@@ -108,57 +153,98 @@ const App = {
   },
 
   saveEmployees() {
-    localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
+    this.lastLocalMutationAt = Date.now();
+    localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees.map((employee) => this.getPublicEmployeeData(employee))));
+    this.syncToServer({ employees: this.employees });
   },
 
-  // Auto-Regenerasi Deskriptor LBP v4.0 dari Foto Wajah Pegawai Tersimpan
-  // Memastikan Javier dan Syifa memiliki biometrik unik & tidak pernah tertukar
-  refreshDescriptorsFromPhotos() {
-    for (const emp of this.employees) {
-      if (emp.photo && (!emp.descVersion || emp.descVersion < 4)) {
-        try {
-          const img = new Image();
-          img.onload = () => {
-            if (window.faceEngine && window.faceEngine.extractDescriptorFromImage) {
-              const newDesc = window.faceEngine.extractDescriptorFromImage(img);
-              if (newDesc && newDesc.length === 128) {
-                emp.faceDescriptor = newDesc;
-                emp.descVersion = 4;
-                this.saveEmployees();
-                console.log(`⚡ PLN Biometrics: Deskriptor LBP v4.0 berhasil diregenerasi untuk ${emp.name}`);
-              }
-            }
-          };
-          img.src = emp.photo;
-        } catch (err) {}
+  loadImageElement(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      if (src && !src.startsWith('data:')) {
+        img.crossOrigin = 'anonymous';
       }
+      img.onload = () => resolve(img);
+      img.onerror = (e) => reject(e);
+      img.src = src;
+    });
+  },
+
+  // Auto-Migrasi ke AI Neural Embedding v5.0 (ResNet-34 128-D) dari Foto Wajah Pegawai
+  // Memastikan Javier dan Syifa memiliki biometrik AI yang akurat & tidak pernah tertukar
+  async refreshDescriptorsFromPhotos() {
+    if (this.isRefreshingDescriptors) return;
+    if (!window.faceEngine || !window.faceEngine.isRecognitionReady) return;
+
+    const needsUpgrade = this.employees.some(
+      (emp) => emp.photo && (!emp.descVersion || emp.descVersion < 5)
+    );
+    if (!needsUpgrade) return;
+
+    this.isRefreshingDescriptors = true;
+    let updated = false;
+
+    try {
+      for (const emp of this.employees) {
+        if (emp.photo && (!emp.descVersion || emp.descVersion < 5)) {
+          try {
+            const img = await this.loadImageElement(emp.photo);
+            const newDesc = await window.faceEngine.extractDescriptorFromImage(img);
+            if (newDesc && newDesc.length === 128) {
+              emp.faceDescriptor = newDesc;
+              emp.descVersion = 5;
+              updated = true;
+              console.log(`⚡ PLN AI Biometrics: Neural Descriptor v5.0 siap untuk ${emp.name}`);
+            }
+          } catch (err) {
+            console.warn(`Gagal regenerasi biometrik AI untuk ${emp.name}:`, err);
+          }
+        }
+      }
+
+      if (updated) {
+        this.saveEmployees();
+        this.renderStats();
+      }
+    } finally {
+      this.isRefreshingDescriptors = false;
     }
   },
 
-  saveRecords() {
-    localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
-    this.syncToServer({ records: this.records });
+  saveRecords(newRecord) {
+    this.lastLocalMutationAt = Date.now();
+    localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records.map((record) => this.getPublicRecordData(record))));
+    if (newRecord) {
+      this.syncToServer({ action: 'add_record', record: newRecord });
+    }
   },
 
   // ── SINKRONISASI DATABASE SERVER ──
   async syncFromServer() {
     try {
+      // Jangan timpa perubahan lokal yang baru saja dikirim (< 2.5 detik)
+      if (Date.now() - this.lastLocalMutationAt < 2500) return;
+
       const nocache = Date.now() + '_' + Math.floor(Math.random() * 100000);
-      let res = await fetch('sync.php?t=' + nocache);
-      if (!res.ok) res = await fetch('api.php?t=' + nocache);
+      let res = await fetch('sync.php?view=kiosk&t=' + nocache);
+      if (!res.ok) res = await fetch('api.php?view=kiosk&t=' + nocache);
       if (!res.ok) return;
 
       const data = await res.json();
+      if (Date.now() - this.lastLocalMutationAt < 2500) return;
+
       if (data && data.success) {
         let changed = false;
+        let employeesChanged = false;
 
         if (Array.isArray(data.employees)) {
           const sJson = JSON.stringify(data.employees);
           const lJson = JSON.stringify(this.employees);
           if (sJson !== lJson) {
             this.employees = data.employees;
-            localStorage.setItem('pln_pusharlis_employees', sJson);
+            localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees.map((employee) => this.getPublicEmployeeData(employee))));
             changed = true;
+            employeesChanged = true;
           }
         }
 
@@ -167,7 +253,7 @@ const App = {
           const lRecJson = JSON.stringify(this.records);
           if (sRecJson !== lRecJson) {
             this.records = data.records;
-            localStorage.setItem('pln_pusharlis_records', sRecJson);
+            localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records.map((record) => this.getPublicRecordData(record))));
             changed = true;
           }
         }
@@ -185,6 +271,9 @@ const App = {
         if (changed) {
           this.renderStats();
           this.renderLogTable();
+          if (employeesChanged) {
+            this.refreshDescriptorsFromPhotos();
+          }
           console.log('⚡ PLN Kiosk: Sinkronisasi server berhasil.');
         }
 
@@ -244,8 +333,8 @@ const App = {
     const masuk = this.settings.jamMasuk || '07:30';
     const pulang = this.settings.jamBukaPulang || '16:00';
 
-    if (inEl) inEl.innerHTML = `• <strong>Jam Masuk (IN):</strong> Batas ${masuk} WIB (Selebihnya Terlambat)`;
-    if (outEl) outEl.innerHTML = `• <strong>Jam Pulang (OUT):</strong> Dibuka Pukul ${pulang} WIB`;
+    if (inEl) inEl.innerHTML = `• <strong>Jam Masuk (IN):</strong> Batas ${this.escapeHtml(masuk)} WIB (Selebihnya Terlambat)`;
+    if (outEl) outEl.innerHTML = `• <strong>Jam Pulang (OUT):</strong> Dibuka Pukul ${this.escapeHtml(pulang)} WIB`;
   },
 
   // Toggle IN / OUT Mode
@@ -273,7 +362,7 @@ const App = {
       const isOutOpen = currentMinutes >= outLimitMinutes;
 
       if (badge) {
-        badge.innerHTML = `⚡ MODE: <strong>OUT (ABSEN PULANG)</strong> • ${isOutOpen ? '<span class="text-emerald-400 font-bold">Dibuka</span>' : `<span class="text-amber-300 font-bold">Buka ${this.settings.jamBukaPulang || '16:00'} WIB</span>`}`;
+        badge.innerHTML = `⚡ MODE: <strong>OUT (ABSEN PULANG)</strong> • ${isOutOpen ? '<span class="text-emerald-400 font-bold">Dibuka</span>' : `<span class="text-amber-300 font-bold">Buka ${this.escapeHtml(this.settings.jamBukaPulang || '16:00')} WIB</span>`}`;
         badge.className = 'inline-flex items-center px-4 py-1.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40';
       }
     }
@@ -378,10 +467,10 @@ const App = {
 
       if (notice) {
         notice.classList.remove('hidden');
-        notice.innerHTML = `⚠️ <strong>Akses Kamera:</strong> ${noticeMsg} <button onclick="App.initCamera()" class="underline font-bold text-pln-cyan ml-1">Coba Lagi</button>`;
+        notice.innerHTML = `⚠️ <strong>Akses Kamera:</strong> ${this.escapeHtml(noticeMsg)} <button onclick="App.initCamera()" class="underline font-bold text-pln-cyan ml-1">Coba Lagi</button>`;
       }
       if (statusEl) {
-        statusEl.innerHTML = `<span class="cursor-pointer" onclick="App.initCamera()">${errorMsg}</span>`;
+        statusEl.innerHTML = `<span class="cursor-pointer" onclick="App.initCamera()">${this.escapeHtml(errorMsg)}</span>`;
       }
       return;
     }
@@ -457,7 +546,7 @@ const App = {
           this.drawOverlay(ctx, detection, video.videoWidth, video.videoHeight);
 
           if (detection) {
-            this.handleDetection(detection, video);
+            await this.handleDetection(detection, video);
           } else {
             this.handleNoFace();
           }
@@ -581,38 +670,64 @@ const App = {
     ctx.restore();
   },
 
-  handleDetection(detection, video) {
+  async handleDetection(detection, video) {
     const statusEl = document.getElementById('scannerStatusText');
     const bracket = document.getElementById('scannerBrackets');
 
-    // Threshold 0.65 untuk pencocokan biometrik instan (<0.1s) & bebas salah baca orang
-    const match = window.faceEngine.findBestMatch(detection.descriptor, this.employees, 0.65);
-
-    if (match) {
-      // ── PROTEKSI LIVENESS / ANTI-SPOOFING (CEGAH FOTO HP / CETAK) ──
-      const isLive = detection.liveness ? detection.liveness.isLive : true;
-
-      if (!isLive) {
-        if (bracket) bracket.className = 'scanner-corners live-warning';
-        if (statusEl) {
-          statusEl.innerHTML = `🟡 <strong class="text-amber-400">Anti-Spoofing:</strong> ${match.employee.name} • Harap berkedip / gerakkan wajah...`;
-        }
-        return; // Hentikan absensi jika belum terverifikasi sebagai manusia hidup!
+    if (!detection.descriptor || detection.descVersion < 5) {
+      if (bracket) bracket.className = 'scanner-corners';
+      if (statusEl && !this.scanCooldown) {
+        statusEl.innerHTML = detection.isNeuralReady
+          ? `🟡 Wajah Terdeteksi • Memindai Biometrik AI 128D...`
+          : `⏳ Memuat Model AI Biometrik 128D...`;
       }
+      return;
+    }
 
-      // Wajah asli & hidup terverifikasi
+    if (this.scanCooldown) return;
+
+    const isLive = detection.liveness ? detection.liveness.isLive : true;
+    if (!isLive) {
+      if (bracket) bracket.className = 'scanner-corners live-warning';
+      if (statusEl) {
+        statusEl.innerHTML = '🟡 <strong class="text-amber-400">Anti-Spoofing:</strong> Harap berkedip / gerakkan wajah...';
+      }
+      return;
+    }
+
+    if (Date.now() - this.lastMatchRequestAt < 500) return;
+    this.lastMatchRequestAt = Date.now();
+
+    let result;
+    try {
+      const response = await fetch('match.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ descriptor: detection.descriptor, descVersion: detection.descVersion })
+      });
+      result = await response.json();
+      if (!response.ok || !result || result.success !== true) {
+        throw new Error((result && result.error) || `Status ${response.status}`);
+      }
+    } catch (error) {
+      console.warn('Pencocokan wajah ke server gagal:', error);
+      if (statusEl) statusEl.textContent = '⚠️ Server pencocokan wajah tidak tersedia.';
+      return;
+    }
+
+    if (this.scanCooldown) return;
+    if (result.match) {
       if (bracket) bracket.className = 'scanner-corners matched-bracket';
       if (statusEl) {
-        statusEl.innerHTML = `🟢 Terverifikasi (Wajah Asli): <strong class="text-emerald-400">${match.employee.name}</strong> (${match.confidence}%)`;
+        statusEl.innerHTML = `🟢 Terverifikasi (Wajah Asli): <strong class="text-emerald-400">${this.escapeHtml(result.match.employee.name)}</strong> (${this.escapeHtml(result.match.confidence)}%)`;
       }
-
-      if (!this.scanCooldown) {
-        this.recordAttendance(match.employee, match.confidence, video);
-      }
+      this.recordAttendance(result.match.employee, result.match.confidence, video);
     } else {
       if (bracket) bracket.className = 'scanner-corners';
       if (statusEl) {
-        statusEl.innerHTML = `🟡 Wajah Terdeteksi • Menyelaraskan Biometrik...`;
+        statusEl.innerHTML = this.employees.length === 0
+          ? '⚠️ Belum ada data pegawai terdaftar di server.'
+          : '🔴 Wajah Tidak Dikenali / Belum Terdaftar';
       }
     }
   },
@@ -669,7 +784,7 @@ const App = {
 
       const statusEl = document.getElementById('scannerStatusText');
       if (statusEl) {
-        statusEl.innerHTML = `⛔ <strong class="text-rose-400">Absen Pulang Belum Dibuka:</strong> Baru dibuka pukul ${openTime} WIB`;
+        statusEl.innerHTML = `⛔ <strong class="text-rose-400">Absen Pulang Belum Dibuka:</strong> Baru dibuka pukul ${this.escapeHtml(openTime)} WIB`;
       }
 
       setTimeout(() => { this.scanCooldown = false; }, 3500);
@@ -678,12 +793,10 @@ const App = {
 
     // ── GUARD 2: Guard Duplikasi: 1x IN + 1x OUT per orang per hari ──
     const alreadyDone = this.records.find(
-      (r) => r.name.trim().toLowerCase() === emp.name.trim().toLowerCase()
-           && r.date === dateStr
-           && r.mode === this.mode
+      (r) => this.isRecordForEmployee(r, emp) && r.date === dateStr && r.mode === this.mode
     );
     if (alreadyDone) {
-      const warnKey = `${dateStr}_${emp.name.trim().toLowerCase()}_${this.mode}`;
+      const warnKey = `${dateStr}_${this.getEmployeeIdentity(emp)}_${this.mode}`;
       const modeLabel = this.mode === 'IN' ? 'masuk' : 'pulang';
 
       // Peringatan modal HANYA 1 KALI SAJA muncul untuk orang ini hari ini
@@ -697,7 +810,7 @@ const App = {
         // Jika sudah diperingatkan 1 kali, selanjutnya cukup update status bar (tidak spam popup)
         const statusEl = document.getElementById('scannerStatusText');
         if (statusEl) {
-          statusEl.innerHTML = `🔵 ${emp.name} sudah absen ${modeLabel} hari ini`;
+          statusEl.innerHTML = `🔵 ${this.escapeHtml(emp.name)} sudah absen ${modeLabel} hari ini`;
         }
       }
 
@@ -713,7 +826,7 @@ const App = {
     const status = this.mode === 'IN' ? (isLate ? 'Terlambat' : 'Tepat Waktu') : 'Selesai Bertugas';
 
     const newRecord = {
-      id: 'pln-' + Date.now(),
+      id: 'pln-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
       nip: emp.nip,
       name: emp.name,
       department: emp.department || 'PLN PUSHARLIS',
@@ -726,7 +839,7 @@ const App = {
     };
 
     this.records.unshift(newRecord);
-    this.saveRecords();
+    this.saveRecords(newRecord);
 
     // Sound & Voice
     this.playChime();
@@ -828,7 +941,7 @@ const App = {
 
     const msgEl = document.getElementById('wMessage');
     if (msgEl) {
-      msgEl.innerHTML = `Mohon maaf, jam kerja belum selesai. Absensi kepulangan baru dibuka pukul <strong class="text-amber-400">${openTime} WIB</strong>.<br><span class="text-slate-400 text-[11px] mt-1 block">Silakan kembali saat jam operasional kepulangan telah tiba.</span>`;
+      msgEl.innerHTML = `Mohon maaf, jam kerja belum selesai. Absensi kepulangan baru dibuka pukul <strong class="text-amber-400">${this.escapeHtml(openTime)} WIB</strong>.<br><span class="text-slate-400 text-[11px] mt-1 block">Silakan kembali saat jam operasional kepulangan telah tiba.</span>`;
     }
 
     const timeEl = document.getElementById('wTime');
@@ -851,7 +964,7 @@ const App = {
     }
   },
 
-  // ── AUTENTIKASI ADMIN (user: admin, psswrd: admin123) ──
+  // ── AUTENTIKASI ADMIN BERBASIS SESSION SERVER ──
   openAdminLoginModal() {
     const modal = document.getElementById('modalAdminLogin');
     const errEl = document.getElementById('adminLoginError');
@@ -868,18 +981,34 @@ const App = {
     if (modal) modal.classList.add('hidden');
   },
 
-  submitAdminLogin(e) {
+  async submitAdminLogin(e) {
     e.preventDefault();
     const user = document.getElementById('adminUserInput').value.trim();
-    const pass = document.getElementById('adminPassInput').value.trim();
+    const pass = document.getElementById('adminPassInput').value;
     const errEl = document.getElementById('adminLoginError');
+    if (errEl) {
+      errEl.classList.add('hidden');
+      errEl.textContent = '⚠️ Username atau password salah!';
+    }
 
-    // Validasi akun admin: user: admin, psswrd: admin123
-    if (user === 'admin' && pass === 'admin123') {
-      sessionStorage.setItem('pln_admin_auth', 'true');
+    try {
+      const res = await fetch('auth.php', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'login', username: user, password: pass })
+      });
+      const data = await res.json();
+      if (!res.ok || !data || data.success !== true) {
+        throw new Error((data && data.error) || 'Username atau password salah.');
+      }
+      document.getElementById('adminPassInput').value = '';
       window.location.href = 'admin.html';
-    } else {
-      if (errEl) errEl.classList.remove('hidden');
+    } catch (error) {
+      if (errEl) {
+        errEl.textContent = `⚠️ ${error.message || 'Login gagal.'}`;
+        errEl.classList.remove('hidden');
+      }
     }
   },
 
@@ -949,8 +1078,12 @@ const App = {
     const today = this.getTodayString();
     const todayRecs = this.records.filter((r) => r.date === today);
 
-    const totalIn = todayRecs.filter((r) => r.mode === 'IN').length;
-    const totalOut = todayRecs.filter((r) => r.mode === 'OUT').length;
+    const totalIn = this.employees.filter((emp) =>
+      todayRecs.some((r) => r.mode === 'IN' && this.isRecordForEmployee(r, emp))
+    ).length;
+    const totalOut = this.employees.filter((emp) =>
+      todayRecs.some((r) => r.mode === 'OUT' && this.isRecordForEmployee(r, emp))
+    ).length;
     const totalPegawai = this.employees.length;
 
     const elTotal = document.getElementById('statTotal');
@@ -978,10 +1111,10 @@ const App = {
         <tr class="hover:bg-slate-50 transition-colors border-b border-slate-100 last:border-0 text-xs">
           <td class="py-3 px-3">
             <div class="flex items-center space-x-2.5">
-              <img src="${r.snapshot}" class="w-8 h-8 rounded-full object-cover border border-slate-200" />
+              <img src="${this.escapeHtml(r.snapshot || 'pln-logo.png')}" class="w-8 h-8 rounded-full object-cover border border-slate-200" />
               <div>
-                <div class="font-bold text-slate-800 leading-tight">${r.name}</div>
-                <div class="text-[10px] font-mono text-slate-400">${r.nip || 'PLN PUSHARLIS'}</div>
+                <div class="font-bold text-slate-800 leading-tight">${this.escapeHtml(r.name)}</div>
+                <div class="text-[10px] font-mono text-slate-400">${this.escapeHtml(r.nip || 'PLN PUSHARLIS')}</div>
               </div>
             </div>
           </td>
@@ -993,17 +1126,17 @@ const App = {
             </span>
           </td>
           <td class="py-3 px-3 font-mono text-slate-600 font-semibold">
-            ${r.time}
+            ${this.escapeHtml(r.time)}
           </td>
           <td class="py-3 px-3">
             <span class="inline-block px-2 py-0.5 rounded text-[10px] font-semibold ${
               r.status === 'Terlambat' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'
             }">
-              ${r.status}
+              ${this.escapeHtml(r.status)}
             </span>
           </td>
           <td class="py-3 px-3 text-[10px] text-teal-700 font-bold">
-            ${r.confidence}%
+            ${this.escapeHtml(r.confidence)}%
           </td>
         </tr>
       `;
@@ -1016,17 +1149,24 @@ const App = {
       alert('Belum ada data untuk diekspor!');
       return;
     }
+    const csvCell = (value) => {
+      let text = String(value == null ? '' : value);
+      if (/^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
+      return `"${text.replace(/"/g, '""')}"`;
+    };
     const headers = ['NIP', 'Nama Pegawai', 'Bidang / Unit', 'Tipe Presensi', 'Tanggal', 'Jam', 'Status', 'Akurasi'];
     const rows = this.records.map((r) => [
-      `"${r.nip}"`, `"${r.name}"`, `"${r.department || 'PLN PUSHARLIS'}"`, `"${r.mode === 'IN' ? 'MASUK' : 'PULANG'}"`, `"${r.date}"`, `"${r.time}"`, `"${r.status}"`, `${r.confidence}%`
-    ]);
-    const csv = '\uFEFF' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\r\n');
+      r.nip, r.name, r.department || 'PLN PUSHARLIS', r.mode === 'IN' ? 'MASUK' : 'PULANG',
+      r.date, r.time, r.status, `${r.confidence}%`
+    ].map(csvCell).join(','));
+    const csv = '\uFEFF' + [headers.map(csvCell).join(','), ...rows].join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `PLN_PUSHARLIS_Absensi_${this.getTodayString()}.csv`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   },
 
   // Modal Registrasi Pegawai Baru (Camera Handoff Bebas Konflik)
@@ -1088,8 +1228,8 @@ const App = {
       return;
     }
 
-    const vw = video.videoWidth || 400;
-    const vh = video.videoHeight || 400;
+    const vw = video.videoWidth || 480;
+    const vh = video.videoHeight || 480;
 
     const canvas = document.createElement('canvas');
     canvas.width = vw;
@@ -1102,35 +1242,34 @@ const App = {
     preview.classList.remove('hidden');
     video.classList.add('hidden');
 
-    // Deteksi koordinat wajah asli atau crop area tengah
-    let desc = null;
-    try {
-      const detection = await window.faceEngine.detectFace(video);
-      if (detection && detection.descriptor) {
-        desc = detection.descriptor;
-      }
-    } catch (err) {}
+    if (badge) {
+      badge.textContent = '⏳ Memverifikasi struktur wajah AI Neural 128D...';
+      badge.className = 'text-xs font-bold text-amber-400 mt-2';
+    }
 
-    if (!desc) {
-      const cropBox = {
-        x: Math.floor(vw * 0.15),
-        y: Math.floor(vh * 0.1),
-        width: Math.floor(vw * 0.7),
-        height: Math.floor(vh * 0.8)
-      };
-      desc = window.faceEngine.extractFastDescriptor(canvas, cropBox);
+    document.getElementById('btnRegCapture').classList.add('hidden');
+    document.getElementById('btnRegRetake').classList.remove('hidden');
+
+    // Ekstraksi Neural ResNet-34 128-D langsung dari foto yang diambil
+    const desc = await window.faceEngine.extractNeuralDescriptorFromSource(canvas);
+
+    if (!desc || desc.length !== 128) {
+      this.tempDescriptor = null;
+      this.tempPhoto = null;
+      if (badge) {
+        badge.textContent = '⚠️ Wajah tidak terdeteksi jelas! Klik "Foto Ulang" & menghadap kamera.';
+        badge.className = 'text-xs font-bold text-rose-400 mt-2';
+      }
+      return;
     }
 
     this.tempDescriptor = desc;
     this.tempPhoto = photoUrl;
 
     if (badge) {
-      badge.textContent = '✓ Wajah & Biometrik 128 Titik Berhasil Direkam!';
+      badge.textContent = '✓ Wajah & Biometrik AI 128 Titik Berhasil Direkam!';
       badge.className = 'text-xs font-bold text-emerald-400 mt-2';
     }
-
-    document.getElementById('btnRegCapture').classList.add('hidden');
-    document.getElementById('btnRegRetake').classList.remove('hidden');
   },
 
   retakeRegFace() {
@@ -1161,20 +1300,27 @@ const App = {
     }
 
     if (!this.tempDescriptor || !this.tempPhoto) {
-      alert('Silakan ambil foto wajah dengan menekan tombol "Ambil Foto Biometrik" terlebih dahulu!');
+      alert('Wajah belum terverifikasi AI! Silakan tekan "Ambil Foto Biometrik" (atau "Foto Ulang" jika wajah gagal terdeteksi).');
       return;
     }
 
+    // Generate NIP unik yang tidak bertabrakan dengan pegawai lain
+    let nip = 'PLN-' + Math.floor(1000 + Math.random() * 9000);
+    while (this.employees.some((emp) => emp.nip === nip)) {
+      nip = 'PLN-' + Math.floor(1000 + Math.random() * 9000);
+    }
+
     const newEmp = {
-      nip: 'PLN-' + Math.floor(1000 + Math.random() * 9000),
+      nip,
       name,
       department: 'PLN PUSHARLIS',
       position: 'Pegawai',
       photo: this.tempPhoto,
-      faceDescriptor: this.tempDescriptor
+      faceDescriptor: this.tempDescriptor,
+      descVersion: 5
     };
 
-    // Tambahkan di urutan pertama
+    // Tambahkan di urutan pertama & sinkronkan langsung ke server
     this.employees.unshift(newEmp);
     this.saveEmployees();
     this.renderStats();
@@ -1204,18 +1350,23 @@ const App = {
       return;
     }
 
-    container.innerHTML = this.employees.map((emp, index) => {
-      const hasBio = emp.faceDescriptor && emp.faceDescriptor.length === 128;
+    container.onclick = (event) => {
+      const button = event.target.closest('[data-delete-employee]');
+      if (button) this.deleteEmployeeByNip(button.getAttribute('data-delete-employee'));
+    };
+
+    container.innerHTML = this.employees.map((emp) => {
+      const hasBio = emp.descVersion >= 5 && emp.faceDescriptor && emp.faceDescriptor.length === 128;
       return `
         <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-800/80 border border-slate-700">
           <div class="flex items-center space-x-3">
-            <img src="${emp.photo}" class="w-10 h-10 rounded-xl object-cover border border-slate-600" />
+            <img src="${this.escapeHtml(emp.photo)}" class="w-10 h-10 rounded-xl object-cover border border-slate-600" />
             <div>
-              <div class="font-bold text-white text-xs sm:text-sm leading-tight">${emp.name}</div>
-              <div class="text-[10px] font-mono text-slate-400">${emp.nip} • ${hasBio ? '<span class="text-emerald-400">Biometrik Aktif</span>' : '<span class="text-amber-400">Belum Ada Biometrik</span>'}</div>
+              <div class="font-bold text-white text-xs sm:text-sm leading-tight">${this.escapeHtml(emp.name)}</div>
+              <div class="text-[10px] font-mono text-slate-400">${this.escapeHtml(emp.nip)} • ${hasBio ? '<span class="text-emerald-400">Biometrik AI 128D</span>' : '<span class="text-amber-400">Kalibrasi AI...</span>'}</div>
             </div>
           </div>
-          <button onclick="App.deleteEmployee(${index})" class="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold transition-all border border-rose-500/30">
+          <button data-delete-employee="${this.escapeHtml(emp.nip)}" class="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold transition-all border border-rose-500/30">
             Hapus
           </button>
         </div>
@@ -1223,12 +1374,13 @@ const App = {
     }).join('');
   },
 
-  deleteEmployee(index) {
-    const emp = this.employees[index];
-    if (!emp) return;
+  deleteEmployeeByNip(nip) {
+    const idx = this.employees.findIndex((e) => e.nip === nip);
+    if (idx === -1) return;
+    const emp = this.employees[idx];
 
     if (confirm(`Yakin ingin menghapus pegawai "${emp.name}"?`)) {
-      this.employees.splice(index, 1);
+      this.employees.splice(idx, 1);
       this.saveEmployees();
       this.renderEmployeesList();
       this.renderStats();

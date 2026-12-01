@@ -6,10 +6,13 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3001;
 const ROOT_DIR = __dirname;
 const DATA_DIR = path.join(ROOT_DIR, 'data');
+const ADMIN_SESSION_DURATION = 8 * 60 * 60 * 1000;
+const adminSessions = new Map();
 
 // Pastikan folder data tersedia
 if (!fs.existsSync(DATA_DIR)) {
@@ -58,19 +61,265 @@ function writeDataJson(filename, data) {
   }
 }
 
+function getRecordKey(record) {
+  if (record && record.id) return `id:${record.id}`;
+  return `fallback:${JSON.stringify([
+    record && record.date,
+    record && record.nip,
+    record && record.name,
+    record && record.mode,
+    record && record.time
+  ])}`;
+}
+
+function applySyncPayload(current, payload) {
+  current.employees = Array.isArray(current.employees) ? current.employees : [];
+  current.records = Array.isArray(current.records) ? current.records : [];
+  current.settings = current.settings || { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true };
+
+  if (payload.action === 'add_record' && payload.record && typeof payload.record === 'object') {
+    const key = getRecordKey(payload.record);
+    if (!current.records.some(record => getRecordKey(record) === key)) {
+      current.records.unshift(payload.record);
+    }
+  } else if (payload.action === 'delete_record') {
+    const key = payload.recordId
+      ? `id:${payload.recordId}`
+      : (payload.record ? getRecordKey(payload.record) : null);
+    if (key) current.records = current.records.filter(record => getRecordKey(record) !== key);
+  } else if (payload.action === 'clear_records') {
+    current.records = [];
+  } else if (payload.action === 'delete_employee' && payload.nip) {
+    current.employees = current.employees.filter(employee => employee.nip !== payload.nip);
+  } else {
+    if (Array.isArray(payload.employees)) current.employees = payload.employees;
+    if (Array.isArray(payload.records)) {
+      const known = new Set(current.records.map(getRecordKey));
+      for (const record of payload.records) {
+        const key = getRecordKey(record);
+        if (!known.has(key)) {
+          current.records.push(record);
+          known.add(key);
+        }
+      }
+    }
+    if (payload.settings && typeof payload.settings === 'object') current.settings = payload.settings;
+  }
+
+  return current;
+}
+
+function getAdminSessionId(req) {
+  const cookieHeader = req.headers.cookie || '';
+  const sessionCookie = cookieHeader.split(';').map(cookie => cookie.trim()).find(cookie => cookie.startsWith('pln_admin_session='));
+  return sessionCookie ? decodeURIComponent(sessionCookie.slice('pln_admin_session='.length)) : '';
+}
+
+function isAdminSession(req) {
+  const sessionId = getAdminSessionId(req);
+  const expiresAt = adminSessions.get(sessionId);
+  if (!expiresAt || expiresAt <= Date.now()) {
+    adminSessions.delete(sessionId);
+    return false;
+  }
+  adminSessions.set(sessionId, Date.now() + ADMIN_SESSION_DURATION);
+  return true;
+}
+
+function secureStringEqual(actual, expected) {
+  const actualBytes = Buffer.from(actual);
+  const expectedBytes = Buffer.from(expected);
+  return actualBytes.length === expectedBytes.length && crypto.timingSafeEqual(actualBytes, expectedBytes);
+}
+
+function sendJson(res, status, data, headers) {
+  res.writeHead(status, Object.assign({
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+    Pragma: 'no-cache'
+  }, headers));
+  res.end(JSON.stringify(data));
+}
+
+function getPublicEmployeeData(employee) {
+  employee = employee || {};
+  return {
+    nip: employee.nip || '',
+    name: employee.name || '',
+    department: employee.department || 'PLN PUSHARLIS',
+    position: employee.position || ''
+  };
+}
+
+function getPublicRecordData(record) {
+  const publicRecord = Object.assign({}, record);
+  delete publicRecord.snapshot;
+  return publicRecord;
+}
+
 const server = http.createServer((req, res) => {
   // Parsing URL dan query
   const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   let reqPath = decodeURI(parsedUrl.pathname);
 
-  // Set CORS headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
+    return;
+  }
+
+  if (reqPath === '/auth.php') {
+    if (req.method === 'GET') {
+      sendJson(res, 200, { success: true, authenticated: isAdminSession(req) });
+      return;
+    }
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { success: false, error: 'Metode tidak didukung' });
+      return;
+    }
+
+    let body = '';
+    req.on('data', chunk => {
+      body += chunk;
+      if (body.length > 16 * 1024) req.destroy();
+    });
+    req.on('end', () => {
+      let payload;
+      try {
+        payload = JSON.parse(body);
+      } catch (err) {
+        sendJson(res, 400, { success: false, error: 'Format JSON tidak valid' });
+        return;
+      }
+
+      if (payload.action === 'logout') {
+        adminSessions.delete(getAdminSessionId(req));
+        sendJson(res, 200, { success: true }, {
+          'Set-Cookie': 'pln_admin_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'
+        });
+        return;
+      }
+
+      if (payload.action !== 'login') {
+        sendJson(res, 400, { success: false, error: 'Aksi tidak dikenal' });
+        return;
+      }
+
+      const expectedPassword = process.env.PLN_ADMIN_PASSWORD;
+      if (!expectedPassword) {
+        sendJson(res, 503, { success: false, error: 'PLN_ADMIN_PASSWORD belum dikonfigurasi di server.' });
+        return;
+      }
+      const expectedUsername = process.env.PLN_ADMIN_USERNAME || 'admin';
+      const username = typeof payload.username === 'string' ? payload.username : '';
+      const password = typeof payload.password === 'string' ? payload.password : '';
+      if (!secureStringEqual(username, expectedUsername) || !secureStringEqual(password, expectedPassword)) {
+        sendJson(res, 401, { success: false, error: 'Username atau password salah.' });
+        return;
+      }
+
+      const sessionId = crypto.randomBytes(32).toString('hex');
+      const now = Date.now();
+      for (const [id, expiresAt] of adminSessions) {
+        if (expiresAt <= now) adminSessions.delete(id);
+      }
+      adminSessions.set(sessionId, now + ADMIN_SESSION_DURATION);
+      const secure = req.socket.encrypted ? '; Secure' : '';
+      sendJson(res, 200, { success: true }, {
+        'Set-Cookie': `pln_admin_session=${sessionId}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${ADMIN_SESSION_DURATION / 1000}${secure}`
+      });
+      return;
+    });
+    return;
+  }
+
+  if (reqPath === '/match.php') {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { success: false, error: 'Metode tidak didukung' });
+      return;
+    }
+
+    let body = '';
+    let tooLarge = false;
+    req.on('data', chunk => {
+      if (body.length + chunk.length > 16 * 1024) {
+        tooLarge = true;
+        return;
+      }
+      body += chunk;
+    });
+    req.on('end', () => {
+      if (tooLarge) {
+        sendJson(res, 413, { success: false, error: 'Descriptor terlalu besar' });
+        return;
+      }
+
+      let payload;
+      try {
+        payload = JSON.parse(body);
+      } catch (err) {
+        sendJson(res, 400, { success: false, error: 'Format JSON tidak valid' });
+        return;
+      }
+
+      const descriptor = payload && payload.descriptor;
+      if (!payload || typeof payload.descVersion !== 'number' || payload.descVersion < 5 || !Array.isArray(descriptor) || descriptor.length !== 128 || !descriptor.every(value => typeof value === 'number' && Number.isFinite(value))) {
+        sendJson(res, 400, { success: false, error: 'Descriptor wajah tidak valid' });
+        return;
+      }
+
+      let data;
+      try {
+        const dbFilePath = path.join(ROOT_DIR, 'face_id_db.json');
+        data = fs.existsSync(dbFilePath) ? JSON.parse(fs.readFileSync(dbFilePath, 'utf-8')) : {};
+      } catch (err) {
+        console.error('Gagal membaca database biometrik:', err);
+        sendJson(res, 500, { success: false, error: 'Database biometrik tidak dapat dibaca' });
+        return;
+      }
+
+      let bestEmployee = null;
+      let bestDistance = Infinity;
+      let secondDistance = Infinity;
+      const employees = Array.isArray(data.employees) ? data.employees : [];
+      for (const employee of employees) {
+        const stored = employee && employee.faceDescriptor;
+        if (!employee || typeof employee.descVersion !== 'number' || employee.descVersion < 5 || !Array.isArray(stored) || stored.length !== 128 || !stored.every(value => typeof value === 'number' && Number.isFinite(value))) continue;
+
+        let squaredDistance = 0;
+        for (let index = 0; index < descriptor.length; index += 1) {
+          const difference = descriptor[index] - stored[index];
+          squaredDistance += difference * difference;
+        }
+        const distance = Math.sqrt(squaredDistance);
+        if (distance < bestDistance) {
+          secondDistance = bestDistance;
+          bestDistance = distance;
+          bestEmployee = employee;
+        } else if (distance < secondDistance) {
+          secondDistance = distance;
+        }
+      }
+
+      const isUnambiguous = bestDistance <= 0.36 || secondDistance === Infinity || secondDistance - bestDistance >= 0.06;
+      if (!bestEmployee || bestDistance > 0.48 || !isUnambiguous) {
+        sendJson(res, 200, { success: true, match: null });
+        return;
+      }
+
+      sendJson(res, 200, {
+        success: true,
+        match: {
+          employee: {
+            nip: bestEmployee.nip || '',
+            name: bestEmployee.name || '',
+            department: bestEmployee.department || 'PLN PUSHARLIS',
+            position: bestEmployee.position || ''
+          },
+          confidence: Math.max(75, Math.min(99, Math.round((1.20 - bestDistance) * 100)))
+        }
+      });
+    });
     return;
   }
 
@@ -81,17 +330,25 @@ const server = http.createServer((req, res) => {
       try {
         const raw = fs.existsSync(dbFilePath) ? fs.readFileSync(dbFilePath, 'utf-8') : '{}';
         const data = JSON.parse(raw);
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        const isKioskView = parsedUrl.searchParams.get('view') === 'kiosk';
+        const showPrivateData = !isKioskView && isAdminSession(req);
+        const employees = Array.isArray(data.employees) ? data.employees : [];
+        const records = Array.isArray(data.records) ? data.records : [];
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+          Pragma: 'no-cache'
+        });
         res.end(JSON.stringify({
           success: true,
-          employees: data.employees || [],
-          records: data.records || [],
+          employees: showPrivateData ? employees : (Array.isArray(employees) ? employees : []).map(getPublicEmployeeData),
+          records: showPrivateData ? records : (Array.isArray(records) ? records : []).map(getPublicRecordData),
           settings: data.settings || { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true },
           last_updated: data.last_updated || Date.now()
         }));
       } catch (err) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, employees: [], records: [], settings: {} }));
+        console.error('Gagal membaca database sinkronisasi:', err);
+        sendJson(res, 500, { success: false, error: 'Database sinkronisasi tidak dapat dibaca' });
       }
       return;
     }
@@ -101,19 +358,19 @@ const server = http.createServer((req, res) => {
       req.on('end', () => {
         try {
           const payload = JSON.parse(body);
-          let current = {};
+          const publicRecordWrite = payload.action === 'add_record'
+            && payload.record
+            && typeof payload.record === 'object'
+            && Object.keys(payload).every(key => key === 'action' || key === 'record');
+          if (!publicRecordWrite && !isAdminSession(req)) {
+            sendJson(res, 401, { success: false, error: 'Autentikasi admin diperlukan.' });
+            return;
+          }
+          let current = { employees: [], records: [], settings: { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true } };
           if (fs.existsSync(dbFilePath)) {
             try { current = JSON.parse(fs.readFileSync(dbFilePath, 'utf-8')); } catch(e) {}
           }
-          if (payload.action === 'delete_employee' && payload.nip) {
-            current.employees = (current.employees || []).filter(e => e.nip !== payload.nip);
-          } else if (payload.action === 'clear_records') {
-            current.records = [];
-          } else {
-            if (payload.employees !== undefined) current.employees = payload.employees;
-            if (payload.records !== undefined) current.records = payload.records;
-            if (payload.settings !== undefined) current.settings = payload.settings;
-          }
+          current = applySyncPayload(current, payload);
           current.last_updated = Date.now();
           fs.writeFileSync(dbFilePath, JSON.stringify(current, null, 2), 'utf-8');
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -141,13 +398,23 @@ const server = http.createServer((req, res) => {
         lockEarlyOut: true
       });
 
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ success: true, employees, records, settings }));
+      const showPrivateData = parsedUrl.searchParams.get('view') !== 'kiosk' && isAdminSession(req);
+      sendJson(res, 200, {
+        success: true,
+        employees: showPrivateData ? employees : (Array.isArray(employees) ? employees : []).map(getPublicEmployeeData),
+        records: showPrivateData ? records : (Array.isArray(records) ? records : []).map(getPublicRecordData),
+        settings
+      });
       return;
     }
 
     // POST /api/save -> Menyimpan seluruh state atau partial ke server
     if (endpoint === 'save' && req.method === 'POST') {
+      if (!isAdminSession(req)) {
+        res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ success: false, error: 'Autentikasi admin diperlukan.' }));
+        return;
+      }
       let body = '';
       req.on('data', chunk => {
         body += chunk;
@@ -208,7 +475,17 @@ const server = http.createServer((req, res) => {
   if (reqPath === '/' || reqPath === '') reqPath = '/index.html';
   if (reqPath === '/admin' || reqPath === '/admin/') reqPath = '/admin.html';
 
-  const filePath = path.join(ROOT_DIR, reqPath);
+  const filePath = path.resolve(ROOT_DIR, `.${reqPath}`);
+  const relativePath = path.relative(ROOT_DIR, filePath);
+  const databasePath = path.resolve(ROOT_DIR, 'face_id_db.json').toLowerCase();
+  const dataPath = path.resolve(DATA_DIR).toLowerCase();
+  const normalizedFilePath = filePath.toLowerCase();
+  const outsideRoot = relativePath === '..' || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath);
+  if (outsideRoot || normalizedFilePath === databasePath || normalizedFilePath === dataPath || normalizedFilePath.startsWith(`${dataPath}${path.sep}`)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('404 Not Found');
+    return;
+  }
 
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) {

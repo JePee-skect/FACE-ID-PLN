@@ -23,3 +23,15 @@ Browser akan otomatis terbuka dan memuat aplikasi di:
 ```
 http://localhost:3001
 ```
+
+### Konfigurasi Login Admin
+
+Password admin tidak disimpan di JavaScript. Atur environment variable `PLN_ADMIN_PASSWORD` pada proses Node.js lokal dan pada environment PHP hosting sebelum memakai login admin. Username dapat diatur melalui `PLN_ADMIN_USERNAME` dan default-nya `admin`. Login ditolak jika password belum dikonfigurasi.
+
+Jangan menyimpan password di repository atau memasukkannya ke file JavaScript/HTML.
+
+### Privasi Data Biometrik
+
+Kiosk hanya mengirim descriptor wajah yang sedang dipindai ke `match.php`; pencocokan terhadap descriptor pegawai dilakukan di server. Endpoint sinkronisasi untuk kiosk hanya mengirim data pegawai non-biometrik dan catatan tanpa foto snapshot. Data biometrik lengkap hanya dikirim ke halaman admin setelah sesi admin terautentikasi.
+
+Jika menggunakan Apache, `.htaccess` memblokir akses langsung ke `face_id_db.json` dan folder `data/`. Server Node.js juga memblokir akses langsung ke lokasi tersebut. Pastikan aturan `.htaccess` aktif di hosting dan jangan memindahkan database ke lokasi yang dapat diunduh publik.

@@ -16,6 +16,10 @@ const AdminApp = {
   regStream: null,
   tempDescriptor: null,
   tempPhoto: null,
+  lastLocalMutationAt: 0,
+  isRefreshingDescriptors: false,
+  isSyncingFromServer: false,
+  isAuthenticated: false,
 
   getTodayString(d = new Date()) {
     const year = d.getFullYear();
@@ -24,10 +28,27 @@ const AdminApp = {
     return `${year}-${month}-${day}`;
   },
 
+  escapeHtml(value) {
+    const entities = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    };
+    return String(value == null ? '' : value).replace(/[&<>"']/g, (char) => entities[char]);
+  },
+
+  isRecordForEmployee(record, employee) {
+    if (record.nip && employee.nip) {
+      return String(record.nip) === String(employee.nip);
+    }
+    return String(record.name || '').trim().toLowerCase() === String(employee.name || '').trim().toLowerCase();
+  },
+
   init() {
     this.checkAuth();
     this.loadStorage();
-    this.refreshDescriptorsFromPhotos();
     this.initClock();
     this.renderStats();
     this.renderEmployeesTable();
@@ -43,53 +64,103 @@ const AdminApp = {
     }, 2500);
 
     if (window.faceEngine) {
-      window.faceEngine.init().then(() => {
-        console.log('⚡ PLN Admin: Face Engine Siap.');
+      window.faceEngine.init().then((ready) => {
+        if (ready) {
+          console.log('⚡ PLN Admin: AI Neural Face Engine Siap.');
+          this.refreshDescriptorsFromPhotos();
+        }
       });
     }
   },
 
-  // ── AUTENTIKASI ADMIN (user: admin, psswrd: admin123) ──
-  checkAuth() {
-    const isAuth = sessionStorage.getItem('pln_admin_auth') === 'true';
+  // ── AUTENTIKASI ADMIN BERBASIS SESSION SERVER ──
+  async checkAuth() {
     const overlay = document.getElementById('adminAuthOverlay');
-    if (!isAuth) {
-      if (overlay) {
-        overlay.classList.remove('hidden');
-        const uInput = document.getElementById('directUserInput');
-        if (uInput) setTimeout(() => uInput.focus(), 150);
+    const errEl = document.getElementById('directLoginError');
+    if (overlay) overlay.classList.remove('hidden');
+
+    try {
+      const res = await fetch('auth.php', { cache: 'no-store', credentials: 'same-origin' });
+      const data = await res.json();
+      if (!res.ok || !data || data.success !== true) {
+        throw new Error((data && data.error) || `Status ${res.status}`);
       }
-    } else {
-      if (overlay) overlay.classList.add('hidden');
+      if (data.authenticated) {
+        this.isAuthenticated = true;
+        if (overlay) overlay.classList.add('hidden');
+        return;
+      }
+      this.isAuthenticated = false;
+    } catch (e) {
+      console.warn('Pemeriksaan autentikasi gagal:', e);
+      if (errEl) errEl.textContent = `⚠️ ${e.message || 'Tidak dapat memeriksa autentikasi server.'}`;
     }
+
+    if (overlay) overlay.classList.remove('hidden');
+    const uInput = document.getElementById('directUserInput');
+    if (uInput) setTimeout(() => uInput.focus(), 150);
   },
 
-  submitDirectLogin(e) {
+  async submitDirectLogin(e) {
     e.preventDefault();
     const user = document.getElementById('directUserInput').value.trim();
-    const pass = document.getElementById('directPassInput').value.trim();
+    const pass = document.getElementById('directPassInput').value;
     const errEl = document.getElementById('directLoginError');
+    if (errEl) {
+      errEl.classList.add('hidden');
+      errEl.textContent = '⚠️ Username atau password salah!';
+    }
 
-    // Validasi akun admin: user: admin, psswrd: admin123
-    if (user === 'admin' && pass === 'admin123') {
-      sessionStorage.setItem('pln_admin_auth', 'true');
+    try {
+      const res = await fetch('auth.php', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'login', username: user, password: pass })
+      });
+      const data = await res.json();
+      if (!res.ok || !data || data.success !== true) {
+        throw new Error((data && data.error) || 'Username atau password salah.');
+      }
+      this.isAuthenticated = true;
       const overlay = document.getElementById('adminAuthOverlay');
       if (overlay) overlay.classList.add('hidden');
-    } else {
-      if (errEl) errEl.classList.remove('hidden');
+      document.getElementById('directPassInput').value = '';
+      this.refreshDescriptorsFromPhotos();
+    } catch (error) {
+      if (errEl) {
+        errEl.textContent = `⚠️ ${error.message || 'Login gagal.'}`;
+        errEl.classList.remove('hidden');
+      }
     }
   },
 
-  logout() {
-    sessionStorage.removeItem('pln_admin_auth');
-    window.location.href = 'index.html';
+  async logout() {
+    try {
+      const res = await fetch('auth.php', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'logout' })
+      });
+      const data = await res.json();
+      if (!res.ok || !data || data.success !== true) {
+        throw new Error((data && data.error) || 'Logout gagal.');
+      }
+      this.isAuthenticated = false;
+      window.location.href = 'index.html';
+    } catch (error) {
+      console.error('Logout gagal:', error);
+      alert(error.message || 'Tidak dapat mengakhiri sesi admin.');
+    }
   },
 
   loadStorage() {
     const savedEmp = localStorage.getItem('pln_pusharlis_employees');
     if (savedEmp) {
       try {
-        this.employees = JSON.parse(savedEmp);
+        this.employees = JSON.parse(savedEmp).map((employee) => this.getPublicEmployeeData(employee));
+        localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
       } catch (e) {
         this.employees = [];
       }
@@ -98,7 +169,8 @@ const AdminApp = {
     const savedRec = localStorage.getItem('pln_pusharlis_records');
     if (savedRec) {
       try {
-        this.records = JSON.parse(savedRec);
+        this.records = JSON.parse(savedRec).map((record) => this.getPublicRecordData(record));
+        localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
       } catch (e) {
         this.records = [];
       }
@@ -120,47 +192,93 @@ const AdminApp = {
     }
   },
 
+  getPublicEmployeeData(employee) {
+    const { faceDescriptor, descVersion, photo, ...publicData } = employee;
+    return publicData;
+  },
+
+  getPublicRecordData(record) {
+    const { snapshot, ...publicData } = record;
+    return publicData;
+  },
+
   saveSettings() {
+    this.lastLocalMutationAt = Date.now();
     localStorage.setItem('pln_pusharlis_settings', JSON.stringify(this.settings));
     this.syncToServer({ settings: this.settings });
   },
 
   saveEmployees() {
-    localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees));
+    this.lastLocalMutationAt = Date.now();
+    localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees.map((employee) => this.getPublicEmployeeData(employee))));
     this.syncToServer({ employees: this.employees });
   },
 
-  saveRecords() {
-    localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records));
-    this.syncToServer({ records: this.records });
+  saveRecords(serverAction) {
+    this.lastLocalMutationAt = Date.now();
+    localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records.map((record) => this.getPublicRecordData(record))));
+    if (serverAction) this.syncToServer(serverAction);
   },
 
-  // Auto-Regenerasi Deskriptor LBP v4.0 dari Foto Wajah Pegawai Tersimpan
-  refreshDescriptorsFromPhotos() {
-    for (const emp of this.employees) {
-      if (emp.photo && (!emp.descVersion || emp.descVersion < 4)) {
-        try {
-          const img = new Image();
-          img.onload = () => {
-            if (window.faceEngine && window.faceEngine.extractDescriptorFromImage) {
-              const newDesc = window.faceEngine.extractDescriptorFromImage(img);
-              if (newDesc && newDesc.length === 128) {
-                emp.faceDescriptor = newDesc;
-                emp.descVersion = 4;
-                this.saveEmployees();
-                this.renderEmployeesTable();
-                console.log(`⚡ PLN Admin: Deskriptor LBP v4.0 berhasil diregenerasi untuk ${emp.name}`);
-              }
-            }
-          };
-          img.src = emp.photo;
-        } catch (err) {}
+  loadImageElement(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      if (src && !src.startsWith('data:')) {
+        img.crossOrigin = 'anonymous';
       }
+      img.onload = () => resolve(img);
+      img.onerror = (e) => reject(e);
+      img.src = src;
+    });
+  },
+
+  // Auto-Migrasi ke AI Neural Embedding v5.0 (ResNet-34 128-D) dari Foto Wajah Pegawai
+  async refreshDescriptorsFromPhotos() {
+    if (this.isRefreshingDescriptors) return;
+    if (!this.isAuthenticated) return;
+    if (!window.faceEngine || !window.faceEngine.isRecognitionReady) return;
+
+    const needsUpgrade = this.employees.some(
+      (emp) => emp.photo && (!emp.descVersion || emp.descVersion < 5)
+    );
+    if (!needsUpgrade) return;
+
+    this.isRefreshingDescriptors = true;
+    let updated = false;
+
+    try {
+      for (const emp of this.employees) {
+        if (emp.photo && (!emp.descVersion || emp.descVersion < 5)) {
+          try {
+            const img = await this.loadImageElement(emp.photo);
+            const newDesc = await window.faceEngine.extractDescriptorFromImage(img);
+            if (newDesc && newDesc.length === 128) {
+              emp.faceDescriptor = newDesc;
+              emp.descVersion = 5;
+              updated = true;
+              console.log(`⚡ PLN Admin: Biometrik AI Neural v5.0 siap untuk ${emp.name}`);
+            }
+          } catch (err) {
+            console.warn(`Gagal regenerasi biometrik AI untuk ${emp.name}:`, err);
+          }
+        }
+      }
+
+      if (updated) {
+        this.saveEmployees();
+        this.renderEmployeesTable();
+      }
+    } finally {
+      this.isRefreshingDescriptors = false;
     }
   },
 
   // ── SINKRONISASI DATABASE SERVER OTOMATIS (LAPTOP & HP) ──
   async syncFromServer(silent = true) {
+    if (this.isSyncingFromServer) return;
+    if (silent && Date.now() - this.lastLocalMutationAt < 2500) return;
+
+    this.isSyncingFromServer = true;
     try {
       const nocache = Date.now() + '_' + Math.floor(Math.random() * 100000);
       let res = await fetch('sync.php?t=' + nocache);
@@ -170,53 +288,61 @@ const AdminApp = {
       if (!res.ok) throw new Error('Status: ' + res.status);
 
       const data = await res.json();
-      if (data && data.success) {
-        let changed = false;
+      if (silent && Date.now() - this.lastLocalMutationAt < 2500) return;
+      if (!data || data.success !== true) {
+        throw new Error((data && data.error) || 'Server menolak sinkronisasi.');
+      }
 
-        // 1. Sinkronisasi Data Pegawai
-        if (Array.isArray(data.employees)) {
-          const sJson = JSON.stringify(data.employees);
-          const lJson = JSON.stringify(this.employees);
-          if (sJson !== lJson) {
-            this.employees = data.employees;
-            localStorage.setItem('pln_pusharlis_employees', sJson);
-            changed = true;
-          }
+      let changed = false;
+      let employeesChanged = false;
+
+      // 1. Sinkronisasi Data Pegawai
+      if (Array.isArray(data.employees)) {
+        const sJson = JSON.stringify(data.employees);
+        const lJson = JSON.stringify(this.employees);
+        if (sJson !== lJson) {
+          this.employees = data.employees;
+          localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees.map((employee) => this.getPublicEmployeeData(employee))));
+          changed = true;
+          employeesChanged = true;
         }
+      }
 
-        // 2. Sinkronisasi Riwayat Presensi
-        if (Array.isArray(data.records)) {
-          const sRecJson = JSON.stringify(data.records);
-          const lRecJson = JSON.stringify(this.records);
-          if (sRecJson !== lRecJson) {
-            this.records = data.records;
-            localStorage.setItem('pln_pusharlis_records', sRecJson);
-            changed = true;
-          }
+      // 2. Sinkronisasi Riwayat Presensi
+      if (Array.isArray(data.records)) {
+        const sRecJson = JSON.stringify(data.records);
+        const lRecJson = JSON.stringify(this.records);
+        if (sRecJson !== lRecJson) {
+          this.records = data.records;
+          localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records.map((record) => this.getPublicRecordData(record))));
+          changed = true;
         }
+      }
 
-        // 3. Sinkronisasi Pengaturan Jam Kerja
-        if (data.settings && data.settings.jamMasuk) {
-          const sSetJson = JSON.stringify(data.settings);
-          const lSetJson = JSON.stringify(this.settings);
-          if (sSetJson !== lSetJson) {
-            this.settings = Object.assign(this.settings, data.settings);
-            localStorage.setItem('pln_pusharlis_settings', JSON.stringify(this.settings));
-            this.renderSettingsForm();
-          }
+      // 3. Sinkronisasi Pengaturan Jam Kerja
+      if (data.settings && data.settings.jamMasuk) {
+        const sSetJson = JSON.stringify(data.settings);
+        const lSetJson = JSON.stringify(this.settings);
+        if (sSetJson !== lSetJson) {
+          this.settings = Object.assign(this.settings, data.settings);
+          localStorage.setItem('pln_pusharlis_settings', JSON.stringify(this.settings));
+          this.renderSettingsForm();
         }
+      }
 
-        if (changed) {
-          this.renderStats();
-          this.renderEmployeesTable();
-          this.renderRecordsTable();
+      if (changed) {
+        this.renderStats();
+        this.renderEmployeesTable();
+        this.renderRecordsTable();
+        if (employeesChanged) {
+          this.refreshDescriptorsFromPhotos();
         }
+      }
 
-        this.updateSyncBadge(true);
+      this.updateSyncBadge(true);
 
-        if (!silent) {
-          alert(`✓ Terhubung ke Server Hosting!\n\nJumlah Pegawai: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} data\n\nSemua perubahan di laptop langsung tersinkron ke HP secara otomatis.`);
-        }
+      if (!silent) {
+        alert(`✓ Terhubung ke Server Hosting!\n\nJumlah Pegawai: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} data\n\nSemua perubahan di laptop langsung tersinkron ke HP secara otomatis.`);
       }
     } catch (e) {
       console.warn('Sync gagal:', e);
@@ -224,6 +350,8 @@ const AdminApp = {
       if (!silent) {
         alert('Gagal menghubungi server hosting: ' + (e.message || e));
       }
+    } finally {
+      this.isSyncingFromServer = false;
     }
   },
 
@@ -257,32 +385,25 @@ const AdminApp = {
   },
 
   async syncToServer(payload) {
-    try {
-      let res = await fetch('sync.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      if (res.ok) {
+    for (const endpoint of ['sync.php', 'api.php']) {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
         const json = await res.json();
-        this.updateSyncBadge(true);
-        return json;
+        if (res.ok && json && json.success === true) {
+          this.updateSyncBadge(true);
+          return json;
+        }
+        console.warn(`Gagal menyimpan ke ${endpoint}:`, (json && json.error) || `Status ${res.status}`);
+      } catch (e) {
+        console.warn(`Gagal menghubungi ${endpoint}:`, e);
       }
-      let res2 = await fetch('api.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      if (res2.ok) {
-        const json = await res2.json();
-        this.updateSyncBadge(true);
-        return json;
-      }
-      return null;
-    } catch (e) {
-      this.updateSyncBadge(false);
-      return null;
     }
+    this.updateSyncBadge(false);
+    return null;
   },
 
   initClock() {
@@ -304,8 +425,12 @@ const AdminApp = {
   renderStats() {
     const today = this.getTodayString();
     const todayRecs = this.records.filter((r) => r.date === today);
-    const totalIn = todayRecs.filter((r) => r.mode === 'IN').length;
-    const totalOut = todayRecs.filter((r) => r.mode === 'OUT').length;
+    const totalIn = this.employees.filter((emp) =>
+      todayRecs.some((r) => r.mode === 'IN' && this.isRecordForEmployee(r, emp))
+    ).length;
+    const totalOut = this.employees.filter((emp) =>
+      todayRecs.some((r) => r.mode === 'OUT' && this.isRecordForEmployee(r, emp))
+    ).length;
     const totalAbsent = Math.max(0, this.employees.length - totalIn);
 
     const elTotal = document.getElementById('admStatTotal');
@@ -475,7 +600,7 @@ const AdminApp = {
     const today = this.getTodayString();
     const absentList = this.employees.filter((emp) => {
       const todayIn = this.records.find(
-        (r) => r.date === today && r.mode === 'IN' && (r.nip === emp.nip || r.name.toLowerCase() === emp.name.toLowerCase())
+        (r) => r.date === today && r.mode === 'IN' && this.isRecordForEmployee(r, emp)
       );
       return !todayIn;
     });
@@ -526,10 +651,10 @@ const AdminApp = {
     // Petakan status presensi hari ini
     const mapped = this.employees.map((emp, originalIndex) => {
       const todayIn = this.records.find(
-        (r) => r.date === today && r.mode === 'IN' && (r.nip === emp.nip || r.name.toLowerCase() === emp.name.toLowerCase())
+        (r) => r.date === today && r.mode === 'IN' && this.isRecordForEmployee(r, emp)
       );
       const todayOut = this.records.find(
-        (r) => r.date === today && r.mode === 'OUT' && (r.nip === emp.nip || r.name.toLowerCase() === emp.name.toLowerCase())
+        (r) => r.date === today && r.mode === 'OUT' && this.isRecordForEmployee(r, emp)
       );
       return {
         emp,
@@ -557,12 +682,25 @@ const AdminApp = {
     }
 
     if (filtered.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-slate-400 text-xs font-semibold">Tidak ditemukan pegawai dengan filter "${this.empFilterToday}" / pencarian "${query}".</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-slate-400 text-xs font-semibold">Tidak ditemukan pegawai dengan filter "${this.escapeHtml(this.empFilterToday)}" / pencarian "${this.escapeHtml(query)}".</td></tr>`;
       return;
     }
 
-    tbody.innerHTML = filtered.map(({ emp, originalIndex, todayIn, todayOut, isAbsent }) => {
-      const hasBio = emp.faceDescriptor && emp.faceDescriptor.length === 128;
+    tbody.onclick = (event) => {
+      const button = event.target.closest('[data-delete-employee]');
+      if (button) this.deleteEmployeeByNip(button.getAttribute('data-delete-employee'));
+    };
+
+    tbody.innerHTML = filtered.map(({ emp, todayIn, todayOut, isAbsent }) => {
+      const hasNeuralBio = emp.descVersion >= 5 && emp.faceDescriptor && emp.faceDescriptor.length === 128;
+      const hasLegacyBio = emp.faceDescriptor && emp.faceDescriptor.length === 128;
+
+      let bioBadge = '<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-rose-500/15 text-rose-400 border border-rose-500/30">Belum Ada Biometrik</span>';
+      if (hasNeuralBio) {
+        bioBadge = '<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">✓ AI Neural 128D</span>';
+      } else if (hasLegacyBio) {
+        bioBadge = '<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-500/15 text-amber-300 border border-amber-500/30">⏳ Kalibrasi AI 128D...</span>';
+      }
 
       let kehadiranHtml = '';
       if (!isAbsent) {
@@ -574,9 +712,9 @@ const AdminApp = {
         kehadiranHtml = `
           <div class="space-y-1">
             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold ${badgeColor}">
-              ✓ Masuk ${todayIn.time} (${todayIn.status || 'Hadir'})
+              ✓ Masuk ${this.escapeHtml(todayIn.time)} (${this.escapeHtml(todayIn.status || 'Hadir')})
             </span>
-            ${todayOut ? `<div class="text-[10px] text-cyan-300 font-mono font-bold flex items-center space-x-1"><span>🚪 Pulang:</span><span>${todayOut.time}</span></div>` : ''}
+            ${todayOut ? `<div class="text-[10px] text-cyan-300 font-mono font-bold flex items-center space-x-1"><span>🚪 Pulang:</span><span>${this.escapeHtml(todayOut.time)}</span></div>` : ''}
           </div>
         `;
       } else {
@@ -590,36 +728,38 @@ const AdminApp = {
       return `
         <tr class="hover:bg-slate-800/40 transition-colors">
           <td class="py-3 px-4">
-            <img src="${emp.photo}" class="w-11 h-11 rounded-xl object-cover border border-slate-700 shadow-sm" />
+            <img src="${this.escapeHtml(emp.photo)}" class="w-11 h-11 rounded-xl object-cover border border-slate-700 shadow-sm" />
           </td>
           <td class="py-3 px-4 font-bold text-white text-sm">
-            ${emp.name}
+            ${this.escapeHtml(emp.name)}
           </td>
           <td class="py-3 px-4 font-mono text-xs text-slate-300">
-            ${emp.nip}
+            ${this.escapeHtml(emp.nip)}
           </td>
           <td class="py-3 px-4 text-xs text-slate-400">
-            ${emp.department || 'PLN PUSHARLIS'}
+            ${this.escapeHtml(emp.department || 'PLN PUSHARLIS')}
           </td>
           <td class="py-3 px-4 text-xs">
             ${kehadiranHtml}
           </td>
           <td class="py-3 px-4 text-xs">
-            ${hasBio ? '<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">✓ Biometrik 128D</span>' : '<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-500/15 text-amber-400 border border-amber-500/30">Belum Ada Biometrik</span>'}
+            ${bioBadge}
           </td>
           <td class="py-3 px-4 text-right">
-            <button onclick="AdminApp.deleteEmployee(${originalIndex})" class="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold transition-all border border-rose-500/30">
+            <button data-delete-employee="${this.escapeHtml(emp.nip)}" class="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold transition-all border border-rose-500/30">
               🗑️ Hapus
             </button>
           </td>
         </tr>
       `;
     }).join('');
+
   },
 
-  deleteEmployee(index) {
+  deleteEmployeeByNip(nip) {
+    const index = this.employees.findIndex((e) => e.nip === nip);
+    if (index === -1) return;
     const emp = this.employees[index];
-    if (!emp) return;
 
     if (confirm(`Yakin ingin menghapus pegawai "${emp.name}" (NIP: ${emp.nip}) dari database?`)) {
       this.employees.splice(index, 1);
@@ -694,34 +834,33 @@ const AdminApp = {
     preview.classList.remove('hidden');
     video.classList.add('hidden');
 
-    let desc = null;
-    try {
-      const detection = await window.faceEngine.detectFace(video);
-      if (detection && detection.descriptor) {
-        desc = detection.descriptor;
-      }
-    } catch (err) {}
+    if (badge) {
+      badge.textContent = '⏳ Mengekstrak Biometrik AI Neural 128D...';
+      badge.className = 'text-xs font-bold text-amber-400 mt-2';
+    }
 
-    if (!desc) {
-      const cropBox = {
-        x: Math.floor(vw * 0.15),
-        y: Math.floor(vh * 0.1),
-        width: Math.floor(vw * 0.7),
-        height: Math.floor(vh * 0.8)
-      };
-      desc = window.faceEngine.extractFastDescriptor(canvas, cropBox);
+    document.getElementById('btnRegCapture').classList.add('hidden');
+    document.getElementById('btnRegRetake').classList.remove('hidden');
+
+    const desc = await window.faceEngine.extractNeuralDescriptorFromSource(canvas);
+
+    if (!desc || desc.length !== 128) {
+      this.tempDescriptor = null;
+      this.tempPhoto = null;
+      if (badge) {
+        badge.textContent = '⚠️ Wajah tidak terdeteksi jelas! Klik "Foto Ulang" & menghadap kamera.';
+        badge.className = 'text-xs font-bold text-rose-400 mt-2';
+      }
+      return;
     }
 
     this.tempDescriptor = desc;
     this.tempPhoto = photoUrl;
 
     if (badge) {
-      badge.textContent = '✓ Wajah & Biometrik 128 Titik Berhasil Direkam!';
+      badge.textContent = '✓ Wajah & Biometrik AI Neural 128D Terverifikasi!';
       badge.className = 'text-xs font-bold text-emerald-400 mt-2';
     }
-
-    document.getElementById('btnRegCapture').classList.add('hidden');
-    document.getElementById('btnRegRetake').classList.remove('hidden');
   },
 
   retakeRegFace() {
@@ -754,18 +893,23 @@ const AdminApp = {
     }
 
     if (!this.tempDescriptor || !this.tempPhoto) {
-      alert('Silakan ambil foto wajah dengan menekan tombol "Ambil Foto Biometrik" terlebih dahulu!');
+      alert('Wajah belum terverifikasi AI! Silakan tekan "Ambil Foto Biometrik" (atau "Foto Ulang" jika wajah tidak terdeteksi).');
       return;
     }
 
+    let nip = 'PLN-' + Math.floor(1000 + Math.random() * 9000);
+    while (this.employees.some((emp) => emp.nip === nip)) {
+      nip = 'PLN-' + Math.floor(1000 + Math.random() * 9000);
+    }
+
     const newEmp = {
-      nip: 'PLN-' + Math.floor(1000 + Math.random() * 9000),
+      nip,
       name,
       department: 'PLN PUSHARLIS',
       position: 'Pegawai',
       photo: this.tempPhoto,
       faceDescriptor: this.tempDescriptor,
-      descVersion: 4
+      descVersion: 5
     };
 
     this.employees.unshift(newEmp);
@@ -789,7 +933,7 @@ const AdminApp = {
       if (endInput) endInput.value = todayStr;
     } else if (type === '7days') {
       const past = new Date();
-      past.setDate(past.getDate() - 7);
+      past.setDate(past.getDate() - 6);
       if (startInput) startInput.value = this.getTodayString(past);
       if (endInput) endInput.value = todayStr;
     } else if (type === 'month') {
@@ -836,54 +980,74 @@ const AdminApp = {
       return;
     }
 
-    tbody.innerHTML = filtered.map((rec, index) => {
+    tbody.innerHTML = filtered.map((rec) => {
       const isLate = rec.status === 'Terlambat';
       const isOut = rec.mode === 'OUT';
+      const origIdx = this.records.indexOf(rec);
 
       return `
         <tr class="hover:bg-slate-800/40 transition-colors">
           <td class="py-2.5 px-4">
-            <img src="${rec.snapshot}" class="w-10 h-10 rounded-xl object-cover border border-slate-700 shadow-sm" />
+            <img src="${this.escapeHtml(rec.snapshot || 'pln-logo.png')}" class="w-10 h-10 rounded-xl object-cover border border-slate-700 shadow-sm" />
           </td>
           <td class="py-2.5 px-4 font-bold text-white text-xs sm:text-sm">
-            <div>${rec.name}</div>
-            <div class="text-[10px] font-mono text-slate-400">${rec.nip}</div>
+            <div>${this.escapeHtml(rec.name)}</div>
+            <div class="text-[10px] font-mono text-slate-400">${this.escapeHtml(rec.nip)}</div>
           </td>
           <td class="py-2.5 px-4 text-xs font-black">
             ${isOut ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30">🚪 PULANG</span>' : '<span class="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">⚡ MASUK</span>'}
           </td>
           <td class="py-2.5 px-4 font-mono text-xs text-white">
-            ${rec.time} WIB
+            ${this.escapeHtml(rec.time)} WIB
           </td>
           <td class="py-2.5 px-4 text-xs text-slate-400 font-mono">
-            ${rec.date}
+            ${this.escapeHtml(rec.date)}
           </td>
           <td class="py-2.5 px-4 text-xs">
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isLate ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'}">
-              ${rec.status}
+              ${this.escapeHtml(rec.status)}
             </span>
           </td>
           <td class="py-2.5 px-4 text-xs text-slate-400 font-mono">
-            ${rec.confidence}%
+            ${this.escapeHtml(rec.confidence)}%
           </td>
           <td class="py-2.5 px-4 text-right">
-            <button onclick="AdminApp.deleteRecord(${index})" class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold transition-all border border-rose-500/30">
+            <button data-delete-record-id="${this.escapeHtml(rec.id)}" data-delete-record-index="${origIdx}" class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold transition-all border border-rose-500/30">
               ✕
             </button>
           </td>
         </tr>
       `;
     }).join('');
+
+    tbody.onclick = (event) => {
+      const button = event.target.closest('[data-delete-record-index]');
+      if (!button) return;
+      const recordId = button.getAttribute('data-delete-record-id');
+      const recordIndex = Number(button.getAttribute('data-delete-record-index'));
+      this.deleteRecord(recordId || recordIndex, recordIndex);
+    };
   },
 
   filterRecords() {
     this.renderRecordsTable();
   },
 
-  deleteRecord(index) {
+  deleteRecord(recIdOrIdx, fallbackIdx) {
+    let idx = -1;
+    if (typeof recIdOrIdx === 'string') {
+      idx = this.records.findIndex((r) => r.id === recIdOrIdx);
+    }
+    if (idx === -1 && typeof fallbackIdx === 'number' && fallbackIdx >= 0 && fallbackIdx < this.records.length) {
+      idx = fallbackIdx;
+    } else if (idx === -1 && typeof recIdOrIdx === 'number') {
+      idx = recIdOrIdx;
+    }
+    if (idx === -1) return;
+
     if (confirm('Hapus baris catatan presensi ini?')) {
-      this.records.splice(index, 1);
-      this.saveRecords();
+      const [deletedRecord] = this.records.splice(idx, 1);
+      this.saveRecords({ action: 'delete_record', recordId: deletedRecord.id, record: deletedRecord });
       this.renderRecordsTable();
       this.renderStats();
     }
@@ -892,7 +1056,7 @@ const AdminApp = {
   clearRecords() {
     if (confirm('Peringatan: Yakin ingin menghapus SELURUH riwayat presensi yang tersimpan?')) {
       this.records = [];
-      this.saveRecords();
+      this.saveRecords({ action: 'clear_records' });
       this.renderRecordsTable();
       this.renderStats();
     }
@@ -911,21 +1075,27 @@ const AdminApp = {
     const endDate = document.getElementById('filterEndDate')?.value || 'akhir';
     const filterMode = document.getElementById('filterMode')?.value || 'ALL';
 
-    const headers = ['ID,Nama Pegawai,NIP,Unit/Bidang,Mode,Jam,Tanggal,Status,Akurasi Biometrik'];
-    const rows = targetRecords.map((r) =>
-      `"${r.id}","${r.name}","${r.nip}","${r.department}","${r.mode}","${r.time}","${r.date}","${r.status}","${r.confidence}%"`
-    );
-
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers, ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const csvCell = (value) => {
+      let text = String(value == null ? '' : value);
+      if (/^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
+      return `"${text.replace(/"/g, '""')}"`;
+    };
+    const headers = ['ID', 'Nama Pegawai', 'NIP', 'Unit/Bidang', 'Mode', 'Jam', 'Tanggal', 'Status', 'Akurasi Biometrik'];
+    const rows = targetRecords.map((r) => [
+      r.id, r.name, r.nip, r.department, r.mode, r.time, r.date, r.status, `${r.confidence}%`
+    ].map(csvCell).join(','));
+    const csvContent = '\uFEFF' + [headers.map(csvCell).join(','), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+    const objectUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', objectUrl);
 
     const filename = `rekap_presensi_pusharlis_${filterMode}_${startDate}_sd_${endDate}.csv`;
     link.setAttribute('download', filename);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
   },
 
   // ── CETAK LAPORAN RESMI SDM / PDF (Kop Surat Resmi PLN PUSHARLIS) ──
@@ -960,14 +1130,14 @@ const AdminApp = {
       return `
         <tr style="border-bottom: 1px solid #e2e8f0; font-size: 11px;">
           <td style="padding: 6px 8px; text-align: center;">${i + 1}</td>
-          <td style="padding: 6px 8px; font-weight: bold;">${r.name}</td>
-          <td style="padding: 6px 8px; font-family: monospace;">${r.nip}</td>
-          <td style="padding: 6px 8px;">${r.department || 'PLN PUSHARLIS'}</td>
+          <td style="padding: 6px 8px; font-weight: bold;">${this.escapeHtml(r.name)}</td>
+          <td style="padding: 6px 8px; font-family: monospace;">${this.escapeHtml(r.nip)}</td>
+          <td style="padding: 6px 8px;">${this.escapeHtml(r.department || 'PLN PUSHARLIS')}</td>
           <td style="padding: 6px 8px; text-align: center; font-weight: bold;">${modeLabel}</td>
-          <td style="padding: 6px 8px; text-align: center; font-family: monospace;">${r.time} WIB</td>
-          <td style="padding: 6px 8px; text-align: center;">${r.date}</td>
-          <td style="padding: 6px 8px; text-align: center; font-weight: bold; color: ${statusColor};">${r.status}</td>
-          <td style="padding: 6px 8px; text-align: center;">${r.confidence || 98}%</td>
+          <td style="padding: 6px 8px; text-align: center; font-family: monospace;">${this.escapeHtml(r.time)} WIB</td>
+          <td style="padding: 6px 8px; text-align: center;">${this.escapeHtml(r.date)}</td>
+          <td style="padding: 6px 8px; text-align: center; font-weight: bold; color: ${statusColor};">${this.escapeHtml(r.status)}</td>
+          <td style="padding: 6px 8px; text-align: center;">${this.escapeHtml(r.confidence || 98)}%</td>
         </tr>
       `;
     }).join('');
@@ -1104,7 +1274,7 @@ const AdminApp = {
         <table class="header-table">
           <tr>
             <td style="width: 75px; text-align: left; vertical-align: middle;">
-              <img src="pln-logo.png" style="width: 55px; height: auto;" alt="Logo PLN" />
+              <img src="${new URL('pln-logo.png?v=2', window.location.href).href}" style="width: 55px; height: auto;" alt="Logo PLN" />
             </td>
             <td class="title-text" style="vertical-align: middle;">
               <h1>PT PLN (PERSERO)</h1>
@@ -1123,7 +1293,7 @@ const AdminApp = {
             LAPORAN REKAPITULASI PRESENSI BIOMETRIK PEGAWAI
           </h3>
           <div style="font-size: 11px; color: #475569; margin-top: 4px;">
-            Periode: <strong>${startDate}</strong> s/d <strong>${endDate}</strong> | Filter Mode: <strong>${filterMode}</strong>
+            Periode: <strong>${this.escapeHtml(startDate)}</strong> s/d <strong>${this.escapeHtml(endDate)}</strong> | Filter Mode: <strong>${this.escapeHtml(filterMode)}</strong>
           </div>
         </div>
 
