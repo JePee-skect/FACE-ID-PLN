@@ -6,6 +6,26 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
 
+function getAdminPassword() {
+    $password = getenv('PLN_ADMIN_PASSWORD');
+    if (is_string($password) && $password !== '') {
+        return $password;
+    }
+
+    $configPath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'pln-admin-config.php';
+    if (!is_file($configPath)) {
+        return '';
+    }
+
+    $config = require $configPath;
+    if (!is_array($config)) {
+        return '';
+    }
+
+    $password = $config['PLN_ADMIN_PASSWORD'] ?? '';
+    return is_string($password) ? $password : '';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
     exit;
@@ -71,8 +91,8 @@ if ($action !== 'login') {
     exit;
 }
 
-$expectedPassword = getenv('PLN_ADMIN_PASSWORD');
-if ($expectedPassword === false || $expectedPassword === '') {
+$expectedPassword = getAdminPassword();
+if ($expectedPassword === '') {
     http_response_code(503);
     echo json_encode(['success' => false, 'error' => 'PLN_ADMIN_PASSWORD belum dikonfigurasi di server.']);
     exit;
