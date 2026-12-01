@@ -49,6 +49,18 @@ const App = {
     return String(value == null ? '' : value).replace(/[&<>"']/g, (char) => entities[char]);
   },
 
+  isServedOverHttp() {
+    return window.location.protocol === 'http:' || window.location.protocol === 'https:';
+  },
+
+  readJsonResponse(response, endpoint) {
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().includes('application/json')) {
+      throw new Error(`Respons ${endpoint} bukan JSON. Pastikan aplikasi dibuka lewat server dan PHP aktif di hosting.`);
+    }
+    return response.json();
+  },
+
   isRecordForEmployee(record, employee) {
     if (record.nip && employee.nip) {
       return String(record.nip) === String(employee.nip);
@@ -221,6 +233,7 @@ const App = {
 
   // ── SINKRONISASI DATABASE SERVER ──
   async syncFromServer() {
+    if (!this.isServedOverHttp()) return;
     try {
       // Jangan timpa perubahan lokal yang baru saja dikirim (< 2.5 detik)
       if (Date.now() - this.lastLocalMutationAt < 2500) return;
@@ -230,7 +243,7 @@ const App = {
       if (!res.ok) res = await fetch('api.php?view=kiosk&t=' + nocache);
       if (!res.ok) return;
 
-      const data = await res.json();
+      const data = await this.readJsonResponse(res, 'sync.php');
       if (Date.now() - this.lastLocalMutationAt < 2500) return;
 
       if (data && data.success) {
@@ -289,6 +302,7 @@ const App = {
   },
 
   async syncToServer(payload) {
+    if (!this.isServedOverHttp()) return;
     try {
       let res = await fetch('sync.php', {
         method: 'POST',
@@ -686,6 +700,11 @@ const App = {
 
     if (this.scanCooldown) return;
 
+    if (!this.isServedOverHttp()) {
+      if (statusEl) statusEl.textContent = '⚠️ Buka aplikasi melalui start.bat atau server web yang mendukung PHP.';
+      return;
+    }
+
     const isLive = detection.liveness ? detection.liveness.isLive : true;
     if (!isLive) {
       if (bracket) bracket.className = 'scanner-corners live-warning';
@@ -705,7 +724,7 @@ const App = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ descriptor: detection.descriptor, descVersion: detection.descVersion })
       });
-      result = await response.json();
+      result = await this.readJsonResponse(response, 'match.php');
       if (!response.ok || !result || result.success !== true) {
         throw new Error((result && result.error) || `Status ${response.status}`);
       }
@@ -990,6 +1009,13 @@ const App = {
       errEl.classList.add('hidden');
       errEl.textContent = '⚠️ Username atau password salah!';
     }
+    if (!this.isServedOverHttp()) {
+      if (errEl) {
+        errEl.textContent = '⚠️ Buka aplikasi melalui start.bat atau server web yang mendukung PHP; jangan buka file HTML langsung.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
 
     try {
       const res = await fetch('auth.php', {
@@ -998,7 +1024,7 @@ const App = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'login', username: user, password: pass })
       });
-      const data = await res.json();
+      const data = await this.readJsonResponse(res, 'auth.php');
       if (!res.ok || !data || data.success !== true) {
         throw new Error((data && data.error) || 'Username atau password salah.');
       }

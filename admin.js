@@ -39,6 +39,18 @@ const AdminApp = {
     return String(value == null ? '' : value).replace(/[&<>"']/g, (char) => entities[char]);
   },
 
+  isServedOverHttp() {
+    return window.location.protocol === 'http:' || window.location.protocol === 'https:';
+  },
+
+  readJsonResponse(response, endpoint) {
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().includes('application/json')) {
+      throw new Error(`Respons ${endpoint} bukan JSON. Pastikan aplikasi dibuka lewat server dan PHP aktif di hosting.`);
+    }
+    return response.json();
+  },
+
   isRecordForEmployee(record, employee) {
     if (record.nip && employee.nip) {
       return String(record.nip) === String(employee.nip);
@@ -79,9 +91,17 @@ const AdminApp = {
     const errEl = document.getElementById('directLoginError');
     if (overlay) overlay.classList.remove('hidden');
 
+    if (!this.isServedOverHttp()) {
+      if (errEl) {
+        errEl.textContent = '⚠️ Buka aplikasi melalui start.bat atau server web yang mendukung PHP; jangan buka file HTML langsung.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+
     try {
       const res = await fetch('auth.php', { cache: 'no-store', credentials: 'same-origin' });
-      const data = await res.json();
+      const data = await this.readJsonResponse(res, 'auth.php');
       if (!res.ok || !data || data.success !== true) {
         throw new Error((data && data.error) || `Status ${res.status}`);
       }
@@ -93,7 +113,10 @@ const AdminApp = {
       this.isAuthenticated = false;
     } catch (e) {
       console.warn('Pemeriksaan autentikasi gagal:', e);
-      if (errEl) errEl.textContent = `⚠️ ${e.message || 'Tidak dapat memeriksa autentikasi server.'}`;
+      if (errEl) {
+        errEl.textContent = `⚠️ ${e.message || 'Tidak dapat memeriksa autentikasi server.'}`;
+        errEl.classList.remove('hidden');
+      }
     }
 
     if (overlay) overlay.classList.remove('hidden');
@@ -110,6 +133,13 @@ const AdminApp = {
       errEl.classList.add('hidden');
       errEl.textContent = '⚠️ Username atau password salah!';
     }
+    if (!this.isServedOverHttp()) {
+      if (errEl) {
+        errEl.textContent = '⚠️ Buka aplikasi melalui start.bat atau server web yang mendukung PHP; jangan buka file HTML langsung.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
 
     try {
       const res = await fetch('auth.php', {
@@ -118,7 +148,7 @@ const AdminApp = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'login', username: user, password: pass })
       });
-      const data = await res.json();
+      const data = await this.readJsonResponse(res, 'auth.php');
       if (!res.ok || !data || data.success !== true) {
         throw new Error((data && data.error) || 'Username atau password salah.');
       }
@@ -143,7 +173,7 @@ const AdminApp = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'logout' })
       });
-      const data = await res.json();
+      const data = await this.readJsonResponse(res, 'auth.php');
       if (!res.ok || !data || data.success !== true) {
         throw new Error((data && data.error) || 'Logout gagal.');
       }
@@ -275,6 +305,10 @@ const AdminApp = {
 
   // ── SINKRONISASI DATABASE SERVER OTOMATIS (LAPTOP & HP) ──
   async syncFromServer(silent = true) {
+    if (!this.isServedOverHttp()) {
+      this.updateSyncBadge(false);
+      return;
+    }
     if (this.isSyncingFromServer) return;
     if (silent && Date.now() - this.lastLocalMutationAt < 2500) return;
 
@@ -287,7 +321,7 @@ const AdminApp = {
       }
       if (!res.ok) throw new Error('Status: ' + res.status);
 
-      const data = await res.json();
+      const data = await this.readJsonResponse(res, 'sync.php');
       if (silent && Date.now() - this.lastLocalMutationAt < 2500) return;
       if (!data || data.success !== true) {
         throw new Error((data && data.error) || 'Server menolak sinkronisasi.');
@@ -385,6 +419,10 @@ const AdminApp = {
   },
 
   async syncToServer(payload) {
+    if (!this.isServedOverHttp()) {
+      this.updateSyncBadge(false);
+      return null;
+    }
     for (const endpoint of ['sync.php', 'api.php']) {
       try {
         const res = await fetch(endpoint, {
@@ -392,7 +430,7 @@ const AdminApp = {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        const json = await res.json();
+        const json = await this.readJsonResponse(res, endpoint);
         if (res.ok && json && json.success === true) {
           this.updateSyncBadge(true);
           return json;
