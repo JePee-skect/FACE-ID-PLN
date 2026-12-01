@@ -12,6 +12,17 @@ function getAdminPassword() {
         return $password;
     }
 
+    $envFilePath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'password.env';
+    if (is_file($envFilePath)) {
+        $config = parse_ini_file($envFilePath, false, INI_SCANNER_RAW);
+        if (is_array($config)) {
+            $password = $config['PLN_ADMIN_PASSWORD'] ?? '';
+            if (is_string($password) && $password !== '') {
+                return $password;
+            }
+        }
+    }
+
     $configPath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'pln-admin-config.php';
     if (!is_file($configPath)) {
         return '';

@@ -5,3 +5,4 @@ Thumbs.db
 .vscode/
 .idea/
 pln-admin-config.php
+password.env

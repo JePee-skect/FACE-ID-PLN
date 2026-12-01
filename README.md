@@ -28,16 +28,13 @@ http://localhost:3001
 
 Password admin tidak disimpan di JavaScript. Atur environment variable `PLN_ADMIN_PASSWORD` pada proses Node.js lokal dan pada environment PHP hosting sebelum memakai login admin. Username dapat diatur melalui `PLN_ADMIN_USERNAME` dan default-nya `admin`. Login ditolak jika password belum dikonfigurasi.
 
-Pada Hostinger, jika environment variable PHP tidak tersedia, letakkan file `pln-admin-config.php` satu folder di atas folder yang berisi `auth.php` (biasanya di luar `public_html`). Isinya:
+Pada Hostinger, jika environment variable PHP tidak tersedia, letakkan file `password.env` satu folder di atas folder yang berisi `auth.php` (jika `auth.php` berada di `public_html`, letakkan `password.env` sejajar dengan folder `public_html`, di luar web root). Isinya:
 
-```php
-<?php
-return [
-    'PLN_ADMIN_PASSWORD' => 'GANTI_DENGAN_PASSWORD_RAHASIA'
-];
+```dotenv
+PLN_ADMIN_PASSWORD=GANTI_DENGAN_PASSWORD_RAHASIA
 ```
 
-File tersebut tidak termasuk repository dan polanya diabaikan oleh Git. Jangan meletakkannya di `public_html`, menyimpan password di JavaScript/HTML, atau mengunggah password ke repository.
+File `password.env` dan konfigurasi PHP lama `pln-admin-config.php` tidak termasuk repository. Jangan meletakkan file rahasia di `public_html`, menyimpan password di JavaScript/HTML, atau mengunggah password ke repository.
 
 ### Privasi Data Biometrik
 
