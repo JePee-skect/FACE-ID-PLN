@@ -183,27 +183,39 @@
 
 
   <!-- ==================== MODAL SUKSES ABSENSI ==================== -->
-  <div id="modalSuccess" class="modal-overlay fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/75 backdrop-blur-sm hidden animate-fade-in">
-    <div class="modal-dialog bg-slate-900 border border-pln-cyan/40 rounded-3xl p-5 sm:p-7 max-w-sm w-full text-center shadow-2xl relative">
-      
-      <div class="w-14 h-14 rounded-full bg-cyan-500/20 text-cyan-400 flex items-center justify-center mx-auto text-2xl font-black mb-3 ring-4 ring-cyan-500/30">
+  <div id="modalSuccess" class="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto bg-black/80 backdrop-blur-md hidden animate-fade-in">
+    <div class="modal-dialog bg-gradient-to-b from-slate-900 to-slate-950 border border-pln-cyan/40 rounded-3xl p-6 sm:p-7 max-w-sm w-full text-center shadow-2xl shadow-cyan-950/50 relative my-auto">
+
+      <div class="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto text-xl font-black mb-3 ring-2 ring-emerald-500/40 shadow-lg shadow-emerald-500/10">
         ✓
       </div>
 
-      <div id="mModeBadge" class="inline-block px-3 py-1 rounded-full text-xs font-black mb-3 border bg-cyan-100 text-cyan-800 border-cyan-300">
+      <div id="mModeBadge" class="inline-block px-3.5 py-1 rounded-full text-[11px] font-black mb-3 border bg-cyan-500/15 text-cyan-300 border-cyan-500/40 tracking-wide uppercase">
         ⚡ PRESENSI MASUK (IN)
       </div>
 
-      <h3 id="mName" class="text-lg font-black text-white">Nama Pegawai</h3>
-      <p id="mNip" class="text-xs font-mono text-slate-400 mt-0.5">NIP: 9215088ZY • Rekayasa</p>
-
-      <div class="my-3 relative w-28 h-28 mx-auto rounded-2xl overflow-hidden border-2 border-pln-cyan shadow-lg">
-        <img id="mPhoto" src="" class="w-full h-full object-cover" />
+      <div class="my-3 relative w-32 h-32 mx-auto rounded-2xl overflow-hidden border-2 border-pln-cyan/80 shadow-xl shadow-cyan-500/20 bg-slate-800 shrink-0">
+        <img id="mPhoto" src="" alt="Foto Presensi" class="w-full h-full object-cover object-center" />
       </div>
 
-      <div id="mTime" class="text-xs font-mono text-pln-yellow mb-4">07:30:00 WIB • 2026-11-26</div>
+      <h3 id="mName" class="text-xl font-black text-white tracking-tight leading-snug mt-2">Nama Pegawai</h3>
+      <p id="mNip" class="text-xs font-mono text-slate-400 mt-0.5">NIP: 9215088ZY • PLN PUSHARLIS</p>
 
-      <button onclick="App.closeModal()" class="w-full py-2.5 rounded-xl bg-pln-cyan hover:bg-teal-400 text-slate-950 font-black text-xs transition-all shadow-md">
+      <div class="mt-3 mb-4 flex items-center justify-center gap-2 flex-wrap">
+        <span id="mStatusBadge" class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+          ✓ Tepat Waktu
+        </span>
+        <span id="mConfidenceBadge" class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-slate-800 text-cyan-300 border border-slate-700">
+          🎯 98% Match
+        </span>
+      </div>
+
+      <div class="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 mb-4">
+        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold mb-0.5">Waktu Tercatat</div>
+        <div id="mTime" class="text-xs font-mono font-bold text-pln-yellow">07:30:00 WIB • 02/12/2026</div>
+      </div>
+
+      <button onclick="App.closeModal()" class="w-full py-3 rounded-xl bg-gradient-to-r from-pln-cyan to-teal-400 hover:brightness-110 text-slate-950 font-black text-xs uppercase tracking-wider transition-all shadow-lg shadow-cyan-500/20">
         Selesai
       </button>
 
@@ -296,7 +308,7 @@
   <!-- Core Scripts -->
   <script src="xlsx.full.min.js"></script>
   <script src="excel-export.js?v=8"></script>
-  <script src="face-engine.js?v=7"></script>
-  <script src="app.js?v=8"></script>
+  <script src="face-engine.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

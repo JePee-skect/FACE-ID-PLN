@@ -885,18 +885,42 @@ const App = {
     const modal = document.getElementById('modalSuccess');
     if (!modal) return;
 
-    document.getElementById('mPhoto').src = rec.snapshot;
+    const photoEl = document.getElementById('mPhoto');
+    if (photoEl) photoEl.src = rec.snapshot || 'pln-logo.png';
     document.getElementById('mName').textContent = rec.name;
-    document.getElementById('mNip').textContent = `NIP: ${rec.nip} • ${rec.department}`;
-    document.getElementById('mTime').textContent = `${rec.time} WIB • ${rec.date}`;
+    document.getElementById('mNip').textContent = `NIP: ${rec.nip} • ${rec.department || 'PLN PUSHARLIS'}`;
+
+    const formattedTime = String(rec.time || '').replace(/\./g, ':');
+    const dateParts = String(rec.date || '').split('-');
+    const formattedDate = dateParts.length === 3 ? `${dateParts[2]}/${dateParts[1]}/${dateParts[0]}` : rec.date;
+    document.getElementById('mTime').textContent = `${formattedTime} WIB • ${formattedDate}`;
 
     const badge = document.getElementById('mModeBadge');
     if (rec.mode === 'IN') {
       badge.textContent = '⚡ PRESENSI MASUK (IN)';
-      badge.className = 'px-3 py-1 rounded-full text-xs font-black bg-cyan-100 text-cyan-800 border border-cyan-300';
+      badge.className = 'inline-block px-3.5 py-1 rounded-full text-[11px] font-black mb-3 border bg-cyan-500/15 text-cyan-300 border-cyan-500/40 tracking-wide uppercase';
     } else {
-      badge.textContent = '⚡ PRESENSI PULANG (OUT)';
-      badge.className = 'px-3 py-1 rounded-full text-xs font-black bg-amber-100 text-amber-800 border border-amber-300';
+      badge.textContent = '🚪 PRESENSI PULANG (OUT)';
+      badge.className = 'inline-block px-3.5 py-1 rounded-full text-[11px] font-black mb-3 border bg-amber-500/15 text-amber-300 border-amber-500/40 tracking-wide uppercase';
+    }
+
+    const statusBadge = document.getElementById('mStatusBadge');
+    if (statusBadge) {
+      if (rec.status === 'Terlambat') {
+        statusBadge.textContent = '⏰ Terlambat';
+        statusBadge.className = 'inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30';
+      } else if (rec.status === 'Selesai Bertugas') {
+        statusBadge.textContent = '✓ Selesai Bertugas';
+        statusBadge.className = 'inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30';
+      } else {
+        statusBadge.textContent = '✓ Tepat Waktu';
+        statusBadge.className = 'inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+      }
+    }
+
+    const confBadge = document.getElementById('mConfidenceBadge');
+    if (confBadge) {
+      confBadge.textContent = `🎯 ${rec.confidence ?? 98}% Match`;
     }
 
     modal.classList.remove('hidden');
@@ -1137,7 +1161,7 @@ const App = {
         <tr class="hover:bg-slate-50 transition-colors border-b border-slate-100 last:border-0 text-xs">
           <td class="py-3 px-3">
             <div class="flex items-center space-x-2.5">
-              <img src="${this.escapeHtml(r.snapshot || 'pln-logo.png')}" class="w-8 h-8 rounded-full object-cover border border-slate-200" />
+              <img src="${this.escapeHtml(r.snapshot || 'pln-logo.png')}" class="w-9 h-9 shrink-0 rounded-full object-cover object-center border border-slate-200 bg-slate-100" />
               <div>
                 <div class="font-bold text-slate-800 leading-tight">${this.escapeHtml(r.name)}</div>
                 <div class="text-[10px] font-mono text-slate-400">${this.escapeHtml(r.nip || 'PLN PUSHARLIS')}</div>

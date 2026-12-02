@@ -350,11 +350,29 @@ class FaceEngine {
 
   captureSnapshot(video) {
     try {
+      const vw = video && video.videoWidth;
+      const vh = video && video.videoHeight;
+      if (!vw || !vh) return null;
+
+      // Center-crop rasio 1:1 (persegi) agar wajah tidak pernah gepeng di kamera 16:9 maupun portrait HP
+      const cropSize = Math.min(vw, vh);
+      const sx = Math.floor((vw - cropSize) / 2);
+      const sy = Math.floor((vh - cropSize) / 2);
+
+      const outSize = 360;
       const c = document.createElement('canvas');
-      c.width = 320;
-      c.height = 240;
-      c.getContext('2d').drawImage(video, 0, 0, 320, 240);
-      return c.toDataURL('image/jpeg', 0.85);
+      c.width = outSize;
+      c.height = outSize;
+      const ctx = c.getContext('2d');
+
+      // Mirror horizontal agar orientasi foto sama persis dengan layar cermin Kiosk
+      ctx.save();
+      ctx.translate(outSize, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, sx, sy, cropSize, cropSize, 0, 0, outSize, outSize);
+      ctx.restore();
+
+      return c.toDataURL('image/jpeg', 0.88);
     } catch (e) {
       return null;
     }
