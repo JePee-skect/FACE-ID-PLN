@@ -21,7 +21,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
-$dbFile = __DIR__ . '/face_id_db.json';
+$seedFile = __DIR__ . '/face_id_db.json';
+$dbFile = __DIR__ . '/face_id_live.json';
+
+if (!file_exists($dbFile) && file_exists($seedFile)) {
+    @copy($seedFile, $dbFile);
+    @chmod($dbFile, 0666);
+}
 
 // Fungsi pembantu untuk memuat data database
 function loadDatabase($filePath) {
@@ -141,9 +147,58 @@ function applyDatabasePayload(&$existing, $payload) {
         $existing['employees'] = array_values(array_filter($existing['employees'], function($employee) use ($nip) {
             return (string)($employee['nip'] ?? '') !== $nip;
         }));
+    } elseif ($action === 'upsert_employee' && isset($payload['employee']) && is_array($payload['employee'])) {
+        $incoming = $payload['employee'];
+        $nip = (string)($incoming['nip'] ?? '');
+        $updated = false;
+        if ($nip !== '') {
+            foreach ($existing['employees'] as $idx => $cur) {
+                if ((string)($cur['nip'] ?? '') === $nip) {
+                    if (empty($incoming['photo']) && !empty($cur['photo'])) {
+                        $incoming['photo'] = $cur['photo'];
+                    }
+                    if (empty($incoming['faceDescriptor']) && !empty($cur['faceDescriptor'])) {
+                        $incoming['faceDescriptor'] = $cur['faceDescriptor'];
+                        if (empty($incoming['descVersion']) && !empty($cur['descVersion'])) {
+                            $incoming['descVersion'] = $cur['descVersion'];
+                        }
+                    }
+                    $existing['employees'][$idx] = $incoming;
+                    $updated = true;
+                    break;
+                }
+            }
+        }
+        if (!$updated) {
+            array_unshift($existing['employees'], $incoming);
+        }
     } else {
         if (isset($payload['employees']) && is_array($payload['employees'])) {
-            $existing['employees'] = $payload['employees'];
+            $byNip = [];
+            foreach ($existing['employees'] as $cur) {
+                if (!empty($cur['nip'])) {
+                    $byNip[(string)$cur['nip']] = $cur;
+                }
+            }
+            $mergedEmployees = [];
+            foreach ($payload['employees'] as $emp) {
+                if (!is_array($emp)) continue;
+                $nip = (string)($emp['nip'] ?? '');
+                if ($nip !== '' && isset($byNip[$nip])) {
+                    $prev = $byNip[$nip];
+                    if (empty($emp['photo']) && !empty($prev['photo'])) {
+                        $emp['photo'] = $prev['photo'];
+                    }
+                    if (empty($emp['faceDescriptor']) && !empty($prev['faceDescriptor'])) {
+                        $emp['faceDescriptor'] = $prev['faceDescriptor'];
+                        if (empty($emp['descVersion']) && !empty($prev['descVersion'])) {
+                            $emp['descVersion'] = $prev['descVersion'];
+                        }
+                    }
+                }
+                $mergedEmployees[] = $emp;
+            }
+            $existing['employees'] = $mergedEmployees;
         }
         if (isset($payload['records']) && is_array($payload['records'])) {
             $known = [];

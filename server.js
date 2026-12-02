@@ -72,6 +72,28 @@ function getRecordKey(record) {
   ])}`;
 }
 
+function getLiveDbPath() {
+  const livePath = path.join(ROOT_DIR, 'face_id_live.json');
+  const seedPath = path.join(ROOT_DIR, 'face_id_db.json');
+  if (!fs.existsSync(livePath) && fs.existsSync(seedPath)) {
+    try {
+      fs.copyFileSync(seedPath, livePath);
+    } catch (err) {}
+  }
+  return livePath;
+}
+
+function mergeEmployeePrivateFields(incoming, existingEmp) {
+  if (!existingEmp) return incoming;
+  const merged = Object.assign({}, incoming);
+  if (!merged.photo && existingEmp.photo) merged.photo = existingEmp.photo;
+  if (!merged.faceDescriptor && existingEmp.faceDescriptor) {
+    merged.faceDescriptor = existingEmp.faceDescriptor;
+    if (!merged.descVersion && existingEmp.descVersion) merged.descVersion = existingEmp.descVersion;
+  }
+  return merged;
+}
+
 function applySyncPayload(current, payload) {
   current.employees = Array.isArray(current.employees) ? current.employees : [];
   current.records = Array.isArray(current.records) ? current.records : [];
@@ -91,8 +113,19 @@ function applySyncPayload(current, payload) {
     current.records = [];
   } else if (payload.action === 'delete_employee' && payload.nip) {
     current.employees = current.employees.filter(employee => employee.nip !== payload.nip);
+  } else if (payload.action === 'upsert_employee' && payload.employee && typeof payload.employee === 'object') {
+    const incoming = payload.employee;
+    const idx = incoming.nip ? current.employees.findIndex(e => String(e.nip || '') === String(incoming.nip)) : -1;
+    if (idx !== -1) {
+      current.employees[idx] = mergeEmployeePrivateFields(incoming, current.employees[idx]);
+    } else {
+      current.employees.unshift(incoming);
+    }
   } else {
-    if (Array.isArray(payload.employees)) current.employees = payload.employees;
+    if (Array.isArray(payload.employees)) {
+      const byNip = new Map(current.employees.filter(e => e && e.nip).map(e => [String(e.nip), e]));
+      current.employees = payload.employees.map(emp => mergeEmployeePrivateFields(emp, emp && emp.nip ? byNip.get(String(emp.nip)) : null));
+    }
     if (Array.isArray(payload.records)) {
       const known = new Set(current.records.map(getRecordKey));
       for (const record of payload.records) {
@@ -270,7 +303,7 @@ const server = http.createServer((req, res) => {
 
       let data;
       try {
-        const dbFilePath = path.join(ROOT_DIR, 'face_id_db.json');
+        const dbFilePath = getLiveDbPath();
         data = fs.existsSync(dbFilePath) ? JSON.parse(fs.readFileSync(dbFilePath, 'utf-8')) : {};
       } catch (err) {
         console.error('Gagal membaca database biometrik:', err);
@@ -325,7 +358,7 @@ const server = http.createServer((req, res) => {
 
   // ── SINKRONISASI DATABASE ENGINE (sync.php & api.php & /api/) ──
   if (reqPath === '/sync.php' || reqPath === '/api.php') {
-    const dbFilePath = path.join(ROOT_DIR, 'face_id_db.json');
+    const dbFilePath = getLiveDbPath();
     if (req.method === 'GET') {
       try {
         const raw = fs.existsSync(dbFilePath) ? fs.readFileSync(dbFilePath, 'utf-8') : '{}';
@@ -478,10 +511,11 @@ const server = http.createServer((req, res) => {
   const filePath = path.resolve(ROOT_DIR, `.${reqPath}`);
   const relativePath = path.relative(ROOT_DIR, filePath);
   const databasePath = path.resolve(ROOT_DIR, 'face_id_db.json').toLowerCase();
+  const liveDatabasePath = path.resolve(ROOT_DIR, 'face_id_live.json').toLowerCase();
   const dataPath = path.resolve(DATA_DIR).toLowerCase();
   const normalizedFilePath = filePath.toLowerCase();
   const outsideRoot = relativePath === '..' || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath);
-  if (outsideRoot || normalizedFilePath === databasePath || normalizedFilePath === dataPath || normalizedFilePath.startsWith(`${dataPath}${path.sep}`)) {
+  if (outsideRoot || normalizedFilePath === databasePath || normalizedFilePath === liveDatabasePath || normalizedFilePath === dataPath || normalizedFilePath.startsWith(`${dataPath}${path.sep}`)) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('404 Not Found');
     return;

@@ -108,6 +108,7 @@ const AdminApp = {
       if (data.authenticated) {
         this.isAuthenticated = true;
         if (overlay) overlay.classList.add('hidden');
+        this.syncFromServer(true);
         return;
       }
       this.isAuthenticated = false;
@@ -156,6 +157,7 @@ const AdminApp = {
       const overlay = document.getElementById('adminAuthOverlay');
       if (overlay) overlay.classList.add('hidden');
       document.getElementById('directPassInput').value = '';
+      await this.syncFromServer(true);
       this.refreshDescriptorsFromPhotos();
     } catch (error) {
       if (errEl) {
@@ -238,10 +240,10 @@ const AdminApp = {
     this.syncToServer({ settings: this.settings });
   },
 
-  saveEmployees() {
+  saveEmployees(serverAction) {
     this.lastLocalMutationAt = Date.now();
     localStorage.setItem('pln_pusharlis_employees', JSON.stringify(this.employees.map((employee) => this.getPublicEmployeeData(employee))));
-    this.syncToServer({ employees: this.employees });
+    this.syncToServer(serverAction || { employees: this.employees });
   },
 
   saveRecords(serverAction) {
@@ -309,15 +311,18 @@ const AdminApp = {
       this.updateSyncBadge(false);
       return;
     }
+    if (!this.isAuthenticated) {
+      return;
+    }
     if (this.isSyncingFromServer) return;
     if (silent && Date.now() - this.lastLocalMutationAt < 2500) return;
 
     this.isSyncingFromServer = true;
     try {
       const nocache = Date.now() + '_' + Math.floor(Math.random() * 100000);
-      let res = await fetch('sync.php?t=' + nocache);
+      let res = await fetch('sync.php?t=' + nocache, { cache: 'no-store', credentials: 'same-origin' });
       if (!res.ok) {
-        res = await fetch('api.php?t=' + nocache);
+        res = await fetch('api.php?t=' + nocache, { cache: 'no-store', credentials: 'same-origin' });
       }
       if (!res.ok) throw new Error('Status: ' + res.status);
 
@@ -763,10 +768,21 @@ const AdminApp = {
         `;
       }
 
+      const initials = String(emp.name || '?')
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0] || '')
+        .join('')
+        .toUpperCase();
+      const avatarHtml = emp.photo
+        ? `<img src="${this.escapeHtml(emp.photo)}" class="w-11 h-11 rounded-xl object-cover border border-slate-700 shadow-sm" />`
+        : `<div class="w-11 h-11 rounded-xl bg-cyan-950/80 border border-cyan-500/30 flex items-center justify-center font-black text-cyan-300 text-xs">${this.escapeHtml(initials || '?')}</div>`;
+
       return `
         <tr class="hover:bg-slate-800/40 transition-colors">
           <td class="py-3 px-4">
-            <img src="${this.escapeHtml(emp.photo)}" class="w-11 h-11 rounded-xl object-cover border border-slate-700 shadow-sm" />
+            ${avatarHtml}
           </td>
           <td class="py-3 px-4 font-bold text-white text-sm">
             ${this.escapeHtml(emp.name)}
@@ -801,7 +817,7 @@ const AdminApp = {
 
     if (confirm(`Yakin ingin menghapus pegawai "${emp.name}" (NIP: ${emp.nip}) dari database?`)) {
       this.employees.splice(index, 1);
-      this.saveEmployees();
+      this.saveEmployees({ action: 'delete_employee', nip });
       this.renderEmployeesTable();
       this.renderStats();
     }
@@ -951,7 +967,7 @@ const AdminApp = {
     };
 
     this.employees.unshift(newEmp);
-    this.saveEmployees();
+    this.saveEmployees({ action: 'upsert_employee', employee: newEmp });
     this.renderStats();
     this.renderEmployeesTable();
 

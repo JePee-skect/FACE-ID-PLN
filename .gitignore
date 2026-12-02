@@ -6,3 +6,4 @@ Thumbs.db
 .idea/
 pln-admin-config.php
 password.env
+face_id_live.json

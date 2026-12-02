@@ -5,7 +5,7 @@
     Header set Expires "0"
 </IfModule>
 
-<FilesMatch "(?i)^face_id_db\.json$">
+<FilesMatch "(?i)^face_id_(db|live)\.json$">
     Require all denied
 </FilesMatch>
 

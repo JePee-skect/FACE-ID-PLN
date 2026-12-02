@@ -34,7 +34,10 @@ foreach ($descriptor as $value) {
     }
 }
 
-$dbFile = __DIR__ . '/face_id_db.json';
+$dbFile = __DIR__ . '/face_id_live.json';
+if (!is_file($dbFile) && is_file(__DIR__ . '/face_id_db.json')) {
+    $dbFile = __DIR__ . '/face_id_db.json';
+}
 $data = ['employees' => []];
 if (is_file($dbFile)) {
     $handle = @fopen($dbFile, 'rb');
