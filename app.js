@@ -1169,30 +1169,26 @@ const App = {
     }).join('');
   },
 
-  // Export CSV
+  // Export Excel (.xlsx) rapi & terformat
   exportCSV() {
     if (this.records.length === 0) {
       alert('Belum ada data untuk diekspor!');
       return;
     }
-    const csvCell = (value) => {
-      let text = String(value == null ? '' : value);
-      if (/^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
-      return `"${text.replace(/"/g, '""')}"`;
-    };
-    const headers = ['NIP', 'Nama Pegawai', 'Bidang / Unit', 'Tipe Presensi', 'Tanggal', 'Jam', 'Status', 'Akurasi'];
-    const rows = this.records.map((r) => [
-      r.nip, r.name, r.department || 'PLN PUSHARLIS', r.mode === 'IN' ? 'MASUK' : 'PULANG',
-      r.date, r.time, r.status, `${r.confidence}%`
-    ].map(csvCell).join(','));
-    const csv = '\uFEFF' + [headers.map(csvCell).join(','), ...rows].join('\r\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `PLN_PUSHARLIS_Absensi_${this.getTodayString()}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+
+    if (window.PLNExcelExport && window.PLNExcelExport.exportAttendanceExcel) {
+      window.PLNExcelExport.exportAttendanceExcel({
+        records: this.records,
+        employees: this.employees,
+        startDate: this.getTodayString(),
+        endDate: this.getTodayString(),
+        filterMode: 'ALL',
+        filenamePrefix: 'PLN_PUSHARLIS_Absensi'
+      });
+      return;
+    }
+
+    alert('Modul Export Excel sedang dimuat, silakan coba sesaat lagi.');
   },
 
   // Modal Registrasi Pegawai Baru (Camera Handoff Bebas Konflik)

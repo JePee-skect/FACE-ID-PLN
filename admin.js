@@ -1100,7 +1100,7 @@ const AdminApp = {
     }
   },
 
-  // Export CSV sesuai rentang tanggal & mode yang sedang difilter
+  // Export Excel (.xlsx) rapi & terformat sesuai rentang tanggal & mode yang sedang difilter
   exportCSV() {
     const targetRecords = this.getFilteredRecords();
 
@@ -1109,31 +1109,23 @@ const AdminApp = {
       return;
     }
 
-    const startDate = document.getElementById('filterStartDate')?.value || 'awal';
-    const endDate = document.getElementById('filterEndDate')?.value || 'akhir';
+    const startDate = document.getElementById('filterStartDate')?.value || '';
+    const endDate = document.getElementById('filterEndDate')?.value || '';
     const filterMode = document.getElementById('filterMode')?.value || 'ALL';
 
-    const csvCell = (value) => {
-      let text = String(value == null ? '' : value);
-      if (/^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
-      return `"${text.replace(/"/g, '""')}"`;
-    };
-    const headers = ['ID', 'Nama Pegawai', 'NIP', 'Unit/Bidang', 'Mode', 'Jam', 'Tanggal', 'Status', 'Akurasi Biometrik'];
-    const rows = targetRecords.map((r) => [
-      r.id, r.name, r.nip, r.department, r.mode, r.time, r.date, r.status, `${r.confidence}%`
-    ].map(csvCell).join(','));
-    const csvContent = '\uFEFF' + [headers.map(csvCell).join(','), ...rows].join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', objectUrl);
+    if (window.PLNExcelExport && window.PLNExcelExport.exportAttendanceExcel) {
+      window.PLNExcelExport.exportAttendanceExcel({
+        records: targetRecords,
+        employees: this.employees,
+        startDate,
+        endDate,
+        filterMode,
+        filenamePrefix: 'rekap_presensi_pusharlis'
+      });
+      return;
+    }
 
-    const filename = `rekap_presensi_pusharlis_${filterMode}_${startDate}_sd_${endDate}.csv`;
-    link.setAttribute('download', filename);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+    alert('Modul Export Excel sedang dimuat, silakan coba sesaat lagi.');
   },
 
   // ── CETAK LAPORAN RESMI SDM / PDF (Kop Surat Resmi PLN PUSHARLIS) ──
