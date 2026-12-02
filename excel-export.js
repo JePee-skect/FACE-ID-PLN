@@ -34,6 +34,7 @@
     const m = String(mode || '').trim().toUpperCase();
     if (m === 'IN') return 'Masuk (IN)';
     if (m === 'OUT') return 'Pulang (OUT)';
+    if (m === 'ABSENT') return 'Tidak Hadir';
     return m || '-';
   }
 
@@ -261,7 +262,9 @@
     records.forEach((r, idx) => {
       const rowNum = 6 + idx;
       const isEven = idx % 2 === 1;
-      const statusText = sanitizeText(r.status || '-');
+      const isAbsentMode = String(r.mode || '').toUpperCase() === 'ABSENT';
+      const rawStatus = isAbsentMode && r.note ? `${r.status || '-'} (${r.note})` : (r.status || '-');
+      const statusText = sanitizeText(rawStatus);
 
       rows.push([
         idx + 1,
@@ -269,10 +272,10 @@
         sanitizeText(r.name || '-'),
         sanitizeText(r.department || 'PLN PUSHARLIS'),
         formatDateDisplay(r.date),
-        formatTimeDisplay(r.time),
+        isAbsentMode ? '-' : formatTimeDisplay(r.time),
         formatModeDisplay(r.mode),
         statusText,
-        formatConfidenceDisplay(r.confidence)
+        isAbsentMode ? '-' : formatConfidenceDisplay(r.confidence)
       ]);
 
       // Kolom rata kiri: C (Nama), D (Unit) | Kolom lain rata tengah
@@ -299,6 +302,7 @@
     const totalOut = records.filter((r) => String(r.mode).toUpperCase() === 'OUT').length;
     const totalOnTime = records.filter((r) => String(r.mode).toUpperCase() === 'IN' && r.status === 'Tepat Waktu').length;
     const totalLate = records.filter((r) => String(r.mode).toUpperCase() === 'IN' && r.status === 'Terlambat').length;
+    const totalAbsentStatus = records.filter((r) => String(r.mode).toUpperCase() === 'ABSENT').length;
 
     const blankRowNum = 6 + records.length;
     rows.push([]);
@@ -314,7 +318,8 @@
       ['Total Presensi Masuk (IN)', `${totalIn} Log`],
       ['Total Presensi Pulang (OUT)', `${totalOut} Log`],
       ['Masuk Tepat Waktu', `${totalOnTime} Log`],
-      ['Terlambat Masuk', `${totalLate} Log`]
+      ['Terlambat Masuk', `${totalLate} Log`],
+      ['Tidak Hadir (Izin/Sakit/Cuti/Dinas)', `${totalAbsentStatus} Log`]
     ];
 
     summaryItems.forEach(([label, val], sIdx) => {
@@ -377,10 +382,11 @@
       'Tepat Waktu',
       'Terlambat',
       'Pulang (OUT)',
+      'Tidak Hadir (Izin/Sakit/Cuti/Dinas)',
       'Presensi Terakhir'
     ];
     const colCount = headers.length;
-    const colsLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+    const colsLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
 
     const map = new Map();
     const getOrCreate = (nip, name, dept) => {
@@ -394,6 +400,7 @@
           onTimeCount: 0,
           lateCount: 0,
           outCount: 0,
+          absentStatusCount: 0,
           lastSortKey: '',
           lastSeen: '-'
         });
@@ -416,11 +423,15 @@
         if (r.status === 'Terlambat') item.lateCount++;
       } else if (mode === 'OUT') {
         item.outCount++;
+      } else if (mode === 'ABSENT') {
+        item.absentStatusCount++;
       }
       const sortKey = `${String(r.date || '')}_${String(r.time || '').replace(/\./g, ':')}`;
       if (!item.lastSortKey || sortKey > item.lastSortKey) {
         item.lastSortKey = sortKey;
-        item.lastSeen = `${formatDateDisplay(r.date)} ${formatTimeDisplay(r.time)}`;
+        item.lastSeen = mode === 'ABSENT'
+          ? `${formatDateDisplay(r.date)} (${r.status || 'Tidak Hadir'})`
+          : `${formatDateDisplay(r.date)} ${formatTimeDisplay(r.time)}`;
       }
     });
 
@@ -457,6 +468,7 @@
         item.onTimeCount,
         item.lateCount,
         item.outCount,
+        item.absentStatusCount,
         item.lastSeen
       ]);
       for (let c = 0; c < colCount; c++) {
@@ -477,7 +489,7 @@
       { s: { r: 1, c: 0 }, e: { r: 1, c: colCount - 1 } },
       { s: { r: 2, c: 0 }, e: { r: 2, c: colCount - 1 } }
     ];
-    ws['!autofilter'] = { ref: `A5:I${5 + summaryRows.length}` };
+    ws['!autofilter'] = { ref: `A5:J${5 + summaryRows.length}` };
 
     const colWidths = computeAutoColWidths(rows.slice(4), 10, 36, 0);
     colWidths[0] = { wch: 6 };
@@ -488,7 +500,8 @@
     colWidths[5] = { wch: 14 };
     colWidths[6] = { wch: 13 };
     colWidths[7] = { wch: 14 };
-    colWidths[8] = { wch: 26 };
+    colWidths[8] = { wch: 24 };
+    colWidths[9] = { wch: 26 };
     ws['!cols'] = colWidths;
 
     const rowHeights = [

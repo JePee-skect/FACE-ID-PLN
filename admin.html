@@ -165,10 +165,16 @@
           <p class="text-xs text-slate-400">Kelola data pegawai, rekam wajah, dan pantau kehadiran pegawai hari ini secara langsung.</p>
         </div>
 
-        <button onclick="AdminApp.openRegisterModal()" class="w-full sm:w-auto justify-center py-2.5 px-4 rounded-xl bg-gradient-to-r from-pln-cyan to-teal-400 hover:from-teal-300 hover:to-pln-cyan text-slate-950 font-black text-xs sm:text-sm shadow-md transition-all flex items-center space-x-2">
-          <span>➕</span>
-          <span>Daftar Pegawai & Rekam Wajah Baru</span>
-        </button>
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <button onclick="AdminApp.openAbsentModal()" class="flex-1 sm:flex-initial justify-center py-2.5 px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-extrabold text-xs sm:text-sm shadow-md transition-all flex items-center space-x-2">
+            <span>📝</span>
+            <span>Catat Tidak Hadir</span>
+          </button>
+          <button onclick="AdminApp.openRegisterModal()" class="flex-1 sm:flex-initial justify-center py-2.5 px-4 rounded-xl bg-gradient-to-r from-pln-cyan to-teal-400 hover:from-teal-300 hover:to-pln-cyan text-slate-950 font-black text-xs sm:text-sm shadow-md transition-all flex items-center space-x-2">
+            <span>➕</span>
+            <span>Daftar Pegawai & Rekam Wajah Baru</span>
+          </button>
+        </div>
       </div>
 
       <!-- Toolbar Filter Kehadiran Hari Ini & Pencarian -->
@@ -193,6 +199,12 @@
             class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:text-rose-300 transition-all flex items-center space-x-1.5">
             <span>⚠️ Belum Hadir Hari Ini</span>
             <span id="empBadgeAbsent" class="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-950 text-rose-300 font-extrabold border border-rose-800">0</span>
+          </button>
+
+          <button id="empFilterAbsentStatusBtn" onclick="AdminApp.filterEmployeesToday('absent_status')"
+            class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:text-amber-300 transition-all flex items-center space-x-1.5">
+            <span>📝 Izin/Sakit/Cuti/Dinas</span>
+            <span id="empBadgeAbsentStatus" class="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-950 text-amber-300 font-extrabold border border-amber-800">0</span>
           </button>
         </div>
 
@@ -280,11 +292,12 @@
             <input type="date" id="filterEndDate" onchange="AdminApp.filterRecords()" class="bg-transparent text-white font-mono focus:outline-none text-xs" />
           </div>
 
-          <!-- Filter Mode IN / OUT -->
+          <!-- Filter Mode IN / OUT / ABSENT -->
           <select id="filterMode" onchange="AdminApp.filterRecords()" class="py-2 px-3 rounded-xl bg-slate-900 border border-slate-800 text-xs font-bold text-slate-200">
-            <option value="ALL">Semua Mode (IN & OUT)</option>
+            <option value="ALL">Semua Mode (IN, OUT & Tidak Hadir)</option>
             <option value="IN">⚡ Khusus Masuk (IN)</option>
             <option value="OUT">🚪 Khusus Pulang (OUT)</option>
+            <option value="ABSENT">📝 Tidak Hadir (Izin/Sakit/Cuti/Dinas)</option>
           </select>
 
           <!-- Label Hasil Filter -->
@@ -480,10 +493,14 @@
         </div>
 
         <div class="text-center">
-          <div id="regStatusBadge" class="text-xs text-slate-400">Arahkan wajah pas di dalam kotak kamera</div>
-          <div class="mt-2.5 flex justify-center space-x-2">
-            <button type="button" id="btnRegCapture" onclick="AdminApp.captureRegFace()" class="px-5 py-2 rounded-xl bg-pln-cyan hover:bg-teal-400 text-slate-950 font-black text-xs transition-all shadow-md">
+          <div id="regStatusBadge" class="text-xs text-slate-400">Arahkan wajah pas di dalam kotak kamera atau upload foto</div>
+          <input type="file" id="regPhotoUpload" accept="image/*" class="hidden" onchange="AdminApp.handleRegPhotoUpload(event)" />
+          <div class="mt-2.5 flex flex-wrap justify-center gap-2">
+            <button type="button" id="btnRegCapture" onclick="AdminApp.captureRegFace()" class="px-4 py-2 rounded-xl bg-pln-cyan hover:bg-teal-400 text-slate-950 font-black text-xs transition-all shadow-md">
               📸 Ambil Foto Biometrik
+            </button>
+            <button type="button" id="btnRegUpload" onclick="document.getElementById('regPhotoUpload').click()" class="px-4 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 font-extrabold text-xs border border-indigo-500/40 transition-all shadow-md">
+              📁 Upload Foto
             </button>
             <button type="button" id="btnRegRetake" onclick="AdminApp.retakeRegFace()" class="hidden px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 transition-all">
               🔄 Foto Ulang
@@ -507,6 +524,82 @@
           </button>
         </div>
 
+      </form>
+
+    </div>
+  </div>
+
+  <!-- Input tersembunyi untuk upload/ganti foto pegawai yang sudah terdaftar -->
+  <input type="file" id="empQuickPhotoUpload" accept="image/*" class="hidden" onchange="AdminApp.handleEmployeeQuickPhotoUpload(event)" />
+
+  <!-- ==================== MODAL CATAT STATUS TIDAK HADIR ==================== -->
+  <div id="modalAbsent" class="modal-overlay fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 backdrop-blur-sm hidden animate-fade-in">
+    <div class="modal-dialog bg-slate-900 border border-slate-700 rounded-3xl p-4 sm:p-7 max-w-md w-full shadow-2xl relative">
+
+      <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-800">
+        <div>
+          <h3 class="font-black text-white text-base">Catat Status Tidak Hadir</h3>
+          <p class="text-xs text-slate-400">Izin, Sakit, Cuti, atau Dinas Luar</p>
+        </div>
+        <button onclick="AdminApp.closeAbsentModal()" class="text-slate-400 hover:text-white text-xl font-bold">&times;</button>
+      </div>
+
+      <form id="formAbsent" onsubmit="AdminApp.submitAbsentForm(event)" class="space-y-4">
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-300">Pilih Pegawai *</label>
+          <select id="absentEmpNip" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-800/90 border border-slate-700 focus:border-pln-cyan focus:outline-none text-white text-xs sm:text-sm font-semibold">
+            <option value="">-- Pilih Pegawai --</option>
+          </select>
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-300">Tanggal *</label>
+          <input type="date" id="absentDate" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-800/90 border border-slate-700 focus:border-pln-cyan focus:outline-none text-white text-xs sm:text-sm font-mono" />
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-300">Status Kehadiran *</label>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <label class="cursor-pointer">
+              <input type="radio" name="absentStatus" value="Izin" checked class="peer hidden" />
+              <div class="py-2 px-3 rounded-xl border border-slate-700 bg-slate-800/70 text-center text-xs font-bold text-slate-300 peer-checked:bg-blue-500/20 peer-checked:text-blue-300 peer-checked:border-blue-500 transition-all">
+                📄 Izin
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="absentStatus" value="Sakit" class="peer hidden" />
+              <div class="py-2 px-3 rounded-xl border border-slate-700 bg-slate-800/70 text-center text-xs font-bold text-slate-300 peer-checked:bg-purple-500/20 peer-checked:text-purple-300 peer-checked:border-purple-500 transition-all">
+                🏥 Sakit
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="absentStatus" value="Cuti" class="peer hidden" />
+              <div class="py-2 px-3 rounded-xl border border-slate-700 bg-slate-800/70 text-center text-xs font-bold text-slate-300 peer-checked:bg-amber-500/20 peer-checked:text-amber-300 peer-checked:border-amber-500 transition-all">
+                🏖️ Cuti
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="absentStatus" value="Dinas" class="peer hidden" />
+              <div class="py-2 px-3 rounded-xl border border-slate-700 bg-slate-800/70 text-center text-xs font-bold text-slate-300 peer-checked:bg-cyan-500/20 peer-checked:text-cyan-300 peer-checked:border-cyan-500 transition-all">
+                💼 Dinas
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-300">Keterangan / Catatan (Opsional)</label>
+          <input type="text" id="absentNote" placeholder="Contoh: Surat dokter, Dinas ke UP2D, dll." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-800/90 border border-slate-700 focus:border-pln-cyan focus:outline-none text-white text-xs sm:text-sm placeholder-slate-500" />
+        </div>
+
+        <div class="pt-3 border-t border-slate-800 flex items-center justify-end space-x-3">
+          <button type="button" onclick="AdminApp.closeAbsentModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white">
+            Batal
+          </button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-md transition-all">
+            Simpan Status
+          </button>
+        </div>
       </form>
 
     </div>

@@ -16,6 +16,7 @@ const AdminApp = {
   regStream: null,
   tempDescriptor: null,
   tempPhoto: null,
+  pendingPhotoUploadNip: null,
   lastLocalMutationAt: 0,
   isRefreshingDescriptors: false,
   isSyncingFromServer: false,
@@ -471,10 +472,14 @@ const AdminApp = {
     const totalIn = this.employees.filter((emp) =>
       todayRecs.some((r) => r.mode === 'IN' && this.isRecordForEmployee(r, emp))
     ).length;
+    const totalAbsentStatus = this.employees.filter((emp) =>
+      !todayRecs.some((r) => r.mode === 'IN' && this.isRecordForEmployee(r, emp)) &&
+      todayRecs.some((r) => r.mode === 'ABSENT' && this.isRecordForEmployee(r, emp))
+    ).length;
     const totalOut = this.employees.filter((emp) =>
       todayRecs.some((r) => r.mode === 'OUT' && this.isRecordForEmployee(r, emp))
     ).length;
-    const totalAbsent = Math.max(0, this.employees.length - totalIn);
+    const totalAbsent = Math.max(0, this.employees.length - totalIn - totalAbsentStatus);
 
     const elTotal = document.getElementById('admStatTotal');
     const elIn = document.getElementById('admStatIn');
@@ -487,6 +492,7 @@ const AdminApp = {
     const badgeFilterAll = document.getElementById('empBadgeAll');
     const badgeFilterPresent = document.getElementById('empBadgePresent');
     const badgeFilterAbsent = document.getElementById('empBadgeAbsent');
+    const badgeFilterAbsentStatus = document.getElementById('empBadgeAbsentStatus');
 
     if (elTotal) elTotal.textContent = this.employees.length;
     if (elIn) elIn.textContent = totalIn;
@@ -499,6 +505,7 @@ const AdminApp = {
     if (badgeFilterAll) badgeFilterAll.textContent = this.employees.length;
     if (badgeFilterPresent) badgeFilterPresent.textContent = totalIn;
     if (badgeFilterAbsent) badgeFilterAbsent.textContent = totalAbsent;
+    if (badgeFilterAbsentStatus) badgeFilterAbsentStatus.textContent = totalAbsentStatus;
   },
 
   switchTab(tab) {
@@ -623,14 +630,17 @@ const AdminApp = {
     const btnAll = document.getElementById('empFilterAllBtn');
     const btnPres = document.getElementById('empFilterPresentBtn');
     const btnAbs = document.getElementById('empFilterAbsentBtn');
+    const btnAbsStatus = document.getElementById('empFilterAbsentStatusBtn');
 
     const activeCls = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-pln-cyan text-slate-950 transition-all flex items-center space-x-1.5 shadow-sm';
     const inactiveCls = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:text-white transition-all flex items-center space-x-1.5';
     const inactiveAbsCls = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:text-rose-300 transition-all flex items-center space-x-1.5';
+    const inactiveAbsStatusCls = 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:text-amber-300 transition-all flex items-center space-x-1.5';
 
     if (btnAll) btnAll.className = filter === 'all' ? activeCls : inactiveCls;
     if (btnPres) btnPres.className = filter === 'present' ? activeCls : inactiveCls;
     if (btnAbs) btnAbs.className = filter === 'absent' ? activeCls : inactiveAbsCls;
+    if (btnAbsStatus) btnAbsStatus.className = filter === 'absent_status' ? activeCls : inactiveAbsStatusCls;
 
     if (this.activeTab !== 'employees') {
       this.switchTab('employees');
@@ -641,35 +651,58 @@ const AdminApp = {
 
   copyAbsentEmployeesList() {
     const today = this.getTodayString();
-    const absentList = this.employees.filter((emp) => {
+    const absentList = [];
+    const excusedList = [];
+
+    this.employees.forEach((emp) => {
       const todayIn = this.records.find(
         (r) => r.date === today && r.mode === 'IN' && this.isRecordForEmployee(r, emp)
       );
-      return !todayIn;
+      if (todayIn) return;
+      const todayAbsent = this.records.find(
+        (r) => r.date === today && r.mode === 'ABSENT' && this.isRecordForEmployee(r, emp)
+      );
+      if (todayAbsent) {
+        excusedList.push({ emp, record: todayAbsent });
+      } else {
+        absentList.push(emp);
+      }
     });
 
-    if (absentList.length === 0) {
+    if (absentList.length === 0 && excusedList.length === 0) {
       alert('Luar biasa! Seluruh pegawai PLN PUSHARLIS sudah hadir (IN) hari ini.');
       return;
     }
 
     const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
-    let text = `📋 LAPORAN MONITORING PRESENSI (BELUM HADIR)\n`;
+    let text = `📋 LAPORAN MONITORING PRESENSI (BELUM HADIR / TIDAK HADIR)\n`;
     text += `Unit : PT PLN (Persero) PUSHARLIS\n`;
     text += `Tanggal: ${today} (Pukul ${nowStr})\n`;
-    text += `Total Belum Hadir: ${absentList.length} dari ${this.employees.length} Pegawai\n`;
+    text += `Belum Hadir: ${absentList.length} | Izin/Sakit/Cuti/Dinas: ${excusedList.length} (dari ${this.employees.length} Pegawai)\n`;
     text += `----------------------------------------\n`;
 
-    absentList.forEach((emp, i) => {
-      text += `${i + 1}. ${emp.name} | NIP: ${emp.nip} | ${emp.department || 'PLN PUSHARLIS'}\n`;
-    });
+    if (absentList.length > 0) {
+      text += `⚠️ BELUM HADIR (TANPA KETERANGAN):\n`;
+      absentList.forEach((emp, i) => {
+        text += `${i + 1}. ${emp.name} | NIP: ${emp.nip} | ${emp.department || 'PLN PUSHARLIS'}\n`;
+      });
+    }
+
+    if (excusedList.length > 0) {
+      if (absentList.length > 0) text += `\n`;
+      text += `📝 TIDAK HADIR (IZIN / SAKIT / CUTI / DINAS):\n`;
+      excusedList.forEach(({ emp, record }, i) => {
+        const noteText = record.note ? ` - ${record.note}` : '';
+        text += `${i + 1}. ${emp.name} (${record.status}${noteText}) | NIP: ${emp.nip}\n`;
+      });
+    }
 
     text += `----------------------------------------\n`;
     text += `Generated by Sistem Face ID PLN PUSHARLIS`;
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => {
-        alert(`✓ Berhasil menyalin ${absentList.length} daftar pegawai yang belum hadir ke clipboard! Siap dipaste ke WhatsApp / Chat.`);
+        alert(`✓ Berhasil menyalin daftar pegawai belum/tidak hadir ke clipboard! Siap dipaste ke WhatsApp / Chat.`);
       }).catch(() => {
         prompt('Salin teks daftar belum hadir di bawah:', text);
       });
@@ -699,12 +732,18 @@ const AdminApp = {
       const todayOut = this.records.find(
         (r) => r.date === today && r.mode === 'OUT' && this.isRecordForEmployee(r, emp)
       );
+      const todayAbsent = !todayIn
+        ? this.records.find(
+            (r) => r.date === today && r.mode === 'ABSENT' && this.isRecordForEmployee(r, emp)
+          )
+        : null;
       return {
         emp,
         originalIndex,
         todayIn,
         todayOut,
-        isAbsent: !todayIn
+        todayAbsent,
+        isAbsent: !todayIn && !todayAbsent
       };
     });
 
@@ -719,9 +758,11 @@ const AdminApp = {
 
     // Filter berdasarkan status tab presensi hari ini
     if (this.empFilterToday === 'present') {
-      filtered = filtered.filter((item) => !item.isAbsent);
+      filtered = filtered.filter((item) => Boolean(item.todayIn));
     } else if (this.empFilterToday === 'absent') {
       filtered = filtered.filter((item) => item.isAbsent);
+    } else if (this.empFilterToday === 'absent_status') {
+      filtered = filtered.filter((item) => Boolean(item.todayAbsent));
     }
 
     if (filtered.length === 0) {
@@ -730,11 +771,23 @@ const AdminApp = {
     }
 
     tbody.onclick = (event) => {
-      const button = event.target.closest('[data-delete-employee]');
-      if (button) this.deleteEmployeeByNip(button.getAttribute('data-delete-employee'));
+      const deleteBtn = event.target.closest('[data-delete-employee]');
+      if (deleteBtn) {
+        this.deleteEmployeeByNip(deleteBtn.getAttribute('data-delete-employee'));
+        return;
+      }
+      const uploadBtn = event.target.closest('[data-upload-photo]');
+      if (uploadBtn) {
+        this.triggerEmployeePhotoUpload(uploadBtn.getAttribute('data-upload-photo'));
+        return;
+      }
+      const absentBtn = event.target.closest('[data-mark-absent]');
+      if (absentBtn) {
+        this.openAbsentModal(absentBtn.getAttribute('data-mark-absent'));
+      }
     };
 
-    tbody.innerHTML = filtered.map(({ emp, todayIn, todayOut, isAbsent }) => {
+    tbody.innerHTML = filtered.map(({ emp, todayIn, todayOut, todayAbsent }) => {
       const hasNeuralBio = emp.descVersion >= 5 && emp.faceDescriptor && emp.faceDescriptor.length === 128;
       const hasLegacyBio = emp.faceDescriptor && emp.faceDescriptor.length === 128;
 
@@ -746,7 +799,7 @@ const AdminApp = {
       }
 
       let kehadiranHtml = '';
-      if (!isAbsent) {
+      if (todayIn) {
         const isLate = todayIn.status === 'Terlambat';
         const badgeColor = isLate
           ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
@@ -758,6 +811,16 @@ const AdminApp = {
               ✓ Masuk ${this.escapeHtml(todayIn.time)} (${this.escapeHtml(todayIn.status || 'Hadir')})
             </span>
             ${todayOut ? `<div class="text-[10px] text-cyan-300 font-mono font-bold flex items-center space-x-1"><span>🚪 Pulang:</span><span>${this.escapeHtml(todayOut.time)}</span></div>` : ''}
+          </div>
+        `;
+      } else if (todayAbsent) {
+        const absentCls = this.getAbsentStatusBadgeClass(todayAbsent.status);
+        kehadiranHtml = `
+          <div class="space-y-1">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold ${absentCls}">
+              📝 Tidak Hadir: ${this.escapeHtml(todayAbsent.status)}
+            </span>
+            ${todayAbsent.note ? `<div class="text-[10px] text-slate-400 truncate max-w-[190px]" title="${this.escapeHtml(todayAbsent.note)}">${this.escapeHtml(todayAbsent.note)}</div>` : ''}
           </div>
         `;
       } else {
@@ -799,8 +862,12 @@ const AdminApp = {
           <td class="py-3 px-4 text-xs">
             ${bioBadge}
           </td>
-          <td class="py-3 px-4 text-right">
-            <button data-delete-employee="${this.escapeHtml(emp.nip)}" class="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold transition-all border border-rose-500/30">
+          <td class="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
+            ${!todayIn ? `<button data-mark-absent="${this.escapeHtml(emp.nip)}" title="Catat Izin/Sakit/Cuti/Dinas" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold transition-all border border-amber-500/30">📝 Izin/Sakit</button>` : ''}
+            <button data-upload-photo="${this.escapeHtml(emp.nip)}" title="Upload / Ganti Foto Wajah" class="px-2.5 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 text-xs font-bold transition-all border border-indigo-500/30">
+              📁 Foto
+            </button>
+            <button data-delete-employee="${this.escapeHtml(emp.nip)}" class="px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold transition-all border border-rose-500/30">
               🗑️ Hapus
             </button>
           </td>
@@ -885,6 +952,7 @@ const AdminApp = {
 
     const photoUrl = canvas.toDataURL('image/jpeg', 0.9);
     preview.src = photoUrl;
+    preview.classList.add('-scale-x-100');
     preview.classList.remove('hidden');
     video.classList.add('hidden');
 
@@ -894,6 +962,8 @@ const AdminApp = {
     }
 
     document.getElementById('btnRegCapture').classList.add('hidden');
+    const btnUpload = document.getElementById('btnRegUpload');
+    if (btnUpload) btnUpload.classList.add('hidden');
     document.getElementById('btnRegRetake').classList.remove('hidden');
 
     const desc = await window.faceEngine.extractNeuralDescriptorFromSource(canvas);
@@ -921,20 +991,264 @@ const AdminApp = {
     const video = document.getElementById('regVideo');
     const preview = document.getElementById('regPreview');
     const badge = document.getElementById('regStatusBadge');
+    const fileInput = document.getElementById('regPhotoUpload');
 
-    if (preview) preview.classList.add('hidden');
+    if (preview) {
+      preview.classList.add('hidden');
+      preview.classList.add('-scale-x-100');
+    }
     if (video) video.classList.remove('hidden');
+    if (fileInput) fileInput.value = '';
     if (badge) {
-      badge.textContent = 'Arahkan wajah pas di dalam kotak kamera';
+      badge.textContent = 'Arahkan wajah pas di dalam kotak kamera atau upload foto';
       badge.className = 'text-xs text-slate-400 mt-2';
     }
 
     const btnCap = document.getElementById('btnRegCapture');
+    const btnUpload = document.getElementById('btnRegUpload');
     const btnRet = document.getElementById('btnRegRetake');
     if (btnCap) btnCap.classList.remove('hidden');
+    if (btnUpload) btnUpload.classList.remove('hidden');
     if (btnRet) btnRet.classList.add('hidden');
     this.tempDescriptor = null;
     this.tempPhoto = null;
+  },
+
+  async extractPhotoDescriptorFromFile(file) {
+    if (!file || !file.type.startsWith('image/')) {
+      throw new Error('File harus berupa gambar (JPG, PNG, atau WebP).');
+    }
+
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+      reader.readAsDataURL(file);
+    });
+
+    const img = await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Gambar tidak valid atau rusak.'));
+      image.src = dataUrl;
+    });
+
+    const maxDim = 640;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    const photoUrl = canvas.toDataURL('image/jpeg', 0.9);
+    const desc = window.faceEngine
+      ? await window.faceEngine.extractNeuralDescriptorFromSource(canvas)
+      : null;
+
+    return { photoUrl, desc };
+  },
+
+  async handleRegPhotoUpload(event) {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+
+    const video = document.getElementById('regVideo');
+    const preview = document.getElementById('regPreview');
+    const badge = document.getElementById('regStatusBadge');
+    const btnCap = document.getElementById('btnRegCapture');
+    const btnUpload = document.getElementById('btnRegUpload');
+    const btnRet = document.getElementById('btnRegRetake');
+
+    if (badge) {
+      badge.textContent = '⏳ Memproses foto & mengekstrak Biometrik AI Neural 128D...';
+      badge.className = 'text-xs font-bold text-amber-400 mt-2';
+    }
+
+    try {
+      const { photoUrl, desc } = await this.extractPhotoDescriptorFromFile(file);
+
+      if (preview) {
+        preview.src = photoUrl;
+        preview.classList.remove('-scale-x-100');
+        preview.classList.remove('hidden');
+      }
+      if (video) video.classList.add('hidden');
+      if (btnCap) btnCap.classList.add('hidden');
+      if (btnUpload) btnUpload.classList.add('hidden');
+      if (btnRet) btnRet.classList.remove('hidden');
+
+      if (!desc || desc.length !== 128) {
+        this.tempDescriptor = null;
+        this.tempPhoto = null;
+        if (badge) {
+          badge.textContent = '⚠️ Wajah tidak terdeteksi jelas pada foto! Klik "Foto Ulang" & pilih foto lain.';
+          badge.className = 'text-xs font-bold text-rose-400 mt-2';
+        }
+        return;
+      }
+
+      this.tempDescriptor = desc;
+      this.tempPhoto = photoUrl;
+      if (badge) {
+        badge.textContent = '✓ Foto & Biometrik AI Neural 128D Terverifikasi!';
+        badge.className = 'text-xs font-bold text-emerald-400 mt-2';
+      }
+    } catch (err) {
+      this.tempDescriptor = null;
+      this.tempPhoto = null;
+      if (badge) {
+        badge.textContent = `⚠️ ${err.message || 'Gagal memproses foto.'}`;
+        badge.className = 'text-xs font-bold text-rose-400 mt-2';
+      }
+    } finally {
+      if (event.target) event.target.value = '';
+    }
+  },
+
+  triggerEmployeePhotoUpload(nip) {
+    this.pendingPhotoUploadNip = nip;
+    const input = document.getElementById('empQuickPhotoUpload');
+    if (input) {
+      input.value = '';
+      input.click();
+    }
+  },
+
+  async handleEmployeeQuickPhotoUpload(event) {
+    const file = event.target?.files?.[0];
+    const nip = this.pendingPhotoUploadNip;
+    this.pendingPhotoUploadNip = null;
+    if (!file || !nip) return;
+
+    const empIndex = this.employees.findIndex((e) => e.nip === nip);
+    if (empIndex === -1) return;
+
+    try {
+      const { photoUrl, desc } = await this.extractPhotoDescriptorFromFile(file);
+      if (!desc || desc.length !== 128) {
+        alert('Wajah tidak terdeteksi jelas pada foto! Gunakan foto wajah yang menghadap depan dengan pencahayaan cukup.');
+        return;
+      }
+
+      const updatedEmp = Object.assign({}, this.employees[empIndex], {
+        photo: photoUrl,
+        faceDescriptor: desc,
+        descVersion: 5
+      });
+      this.employees[empIndex] = updatedEmp;
+      this.saveEmployees({ action: 'upsert_employee', employee: updatedEmp });
+      this.renderEmployeesTable();
+      alert(`✓ Foto wajah "${updatedEmp.name}" berhasil diperbarui & terverifikasi AI 128D!`);
+    } catch (err) {
+      alert(err.message || 'Gagal mengunggah foto pegawai.');
+    } finally {
+      if (event.target) event.target.value = '';
+    }
+  },
+
+  // ── MODAL STATUS TIDAK HADIR (IZIN / SAKIT / CUTI / DINAS) ──
+  getAbsentStatusBadgeClass(status) {
+    const s = String(status || '').trim();
+    if (s === 'Sakit') return 'bg-purple-500/20 text-purple-300 border border-purple-500/30';
+    if (s === 'Cuti') return 'bg-amber-500/20 text-amber-300 border border-amber-500/30';
+    if (s === 'Dinas') return 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30';
+    return 'bg-blue-500/20 text-blue-300 border border-blue-500/30';
+  },
+
+  openAbsentModal(preselectedNip = '') {
+    const modal = document.getElementById('modalAbsent');
+    const select = document.getElementById('absentEmpNip');
+    const dateInput = document.getElementById('absentDate');
+    const noteInput = document.getElementById('absentNote');
+
+    if (select) {
+      const options = this.employees
+        .slice()
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'id'))
+        .map((emp) => `<option value="${this.escapeHtml(emp.nip)}">${this.escapeHtml(emp.name)} (${this.escapeHtml(emp.nip)})</option>`)
+        .join('');
+      select.innerHTML = `<option value="">-- Pilih Pegawai --</option>${options}`;
+      if (preselectedNip) select.value = preselectedNip;
+    }
+
+    if (dateInput) dateInput.value = this.getTodayString();
+    if (noteInput) noteInput.value = '';
+    const defaultRadio = document.querySelector('input[name="absentStatus"][value="Izin"]');
+    if (defaultRadio) defaultRadio.checked = true;
+
+    if (modal) modal.classList.remove('hidden');
+  },
+
+  closeAbsentModal() {
+    const modal = document.getElementById('modalAbsent');
+    if (modal) modal.classList.add('hidden');
+    const form = document.getElementById('formAbsent');
+    if (form) form.reset();
+  },
+
+  submitAbsentForm(e) {
+    e.preventDefault();
+    const nip = document.getElementById('absentEmpNip')?.value || '';
+    const date = document.getElementById('absentDate')?.value || '';
+    const status = document.querySelector('input[name="absentStatus"]:checked')?.value || 'Izin';
+    const note = (document.getElementById('absentNote')?.value || '').trim();
+
+    if (!nip || !date) {
+      alert('Mohon pilih pegawai dan tanggal terlebih dahulu.');
+      return;
+    }
+
+    const emp = this.employees.find((item) => item.nip === nip);
+    if (!emp) {
+      alert('Data pegawai tidak ditemukan.');
+      return;
+    }
+
+    const alreadyCheckedIn = this.records.find(
+      (r) => r.date === date && r.mode === 'IN' && this.isRecordForEmployee(r, emp)
+    );
+    if (alreadyCheckedIn) {
+      alert(`Pegawai "${emp.name}" sudah melakukan presensi Masuk (IN) pada tanggal ${date}.`);
+      return;
+    }
+
+    const existingAbsentIdx = this.records.findIndex(
+      (r) => r.date === date && r.mode === 'ABSENT' && this.isRecordForEmployee(r, emp)
+    );
+    if (existingAbsentIdx !== -1) {
+      const [removed] = this.records.splice(existingAbsentIdx, 1);
+      this.saveRecords({ action: 'delete_record', recordId: removed.id, record: removed });
+    }
+
+    const nowTime = new Date().toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).replace(/\./g, ':');
+
+    const newRecord = {
+      id: `abs_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      nip: emp.nip,
+      name: emp.name,
+      department: emp.department || 'PLN PUSHARLIS',
+      mode: 'ABSENT',
+      date,
+      time: nowTime,
+      status,
+      note,
+      confidence: '-',
+      snapshot: emp.photo || ''
+    };
+
+    this.records.unshift(newRecord);
+    this.saveRecords({ action: 'add_record', record: newRecord });
+    this.renderStats();
+    this.renderEmployeesTable();
+    this.renderRecordsTable();
+
+    alert(`✓ Status "${status}" untuk "${emp.name}" pada tanggal ${date} berhasil disimpan!`);
+    this.closeAbsentModal();
   },
 
   submitRegister(e) {
@@ -1037,33 +1351,50 @@ const AdminApp = {
     tbody.innerHTML = filtered.map((rec) => {
       const isLate = rec.status === 'Terlambat';
       const isOut = rec.mode === 'OUT';
+      const isAbsentMode = rec.mode === 'ABSENT';
       const origIdx = this.records.indexOf(rec);
+
+      let modeBadge = '<span class="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">⚡ MASUK</span>';
+      if (isOut) {
+        modeBadge = '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30">🚪 PULANG</span>';
+      } else if (isAbsentMode) {
+        modeBadge = '<span class="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">📝 TIDAK HADIR</span>';
+      }
+
+      const statusBadgeCls = isAbsentMode
+        ? this.getAbsentStatusBadgeClass(rec.status)
+        : (isLate ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30');
+
+      const empPhoto = rec.snapshot || this.employees.find((e) => this.isRecordForEmployee(rec, e))?.photo || 'pln-logo.png';
+      const timeText = isAbsentMode ? '-' : `${this.escapeHtml(rec.time)} WIB`;
+      const confText = isAbsentMode || rec.confidence === '-' || rec.confidence == null ? 'Manual' : `${this.escapeHtml(rec.confidence)}%`;
 
       return `
         <tr class="hover:bg-slate-800/40 transition-colors">
           <td class="py-2.5 px-4">
-            <img src="${this.escapeHtml(rec.snapshot || 'pln-logo.png')}" class="w-10 h-10 rounded-xl object-cover border border-slate-700 shadow-sm" />
+            <img src="${this.escapeHtml(empPhoto)}" class="w-10 h-10 rounded-xl object-cover border border-slate-700 shadow-sm" />
           </td>
           <td class="py-2.5 px-4 font-bold text-white text-xs sm:text-sm">
             <div>${this.escapeHtml(rec.name)}</div>
             <div class="text-[10px] font-mono text-slate-400">${this.escapeHtml(rec.nip)}</div>
           </td>
           <td class="py-2.5 px-4 text-xs font-black">
-            ${isOut ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30">🚪 PULANG</span>' : '<span class="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">⚡ MASUK</span>'}
+            ${modeBadge}
           </td>
           <td class="py-2.5 px-4 font-mono text-xs text-white">
-            ${this.escapeHtml(rec.time)} WIB
+            ${timeText}
           </td>
           <td class="py-2.5 px-4 text-xs text-slate-400 font-mono">
             ${this.escapeHtml(rec.date)}
           </td>
           <td class="py-2.5 px-4 text-xs">
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isLate ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'}">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${statusBadgeCls}">
               ${this.escapeHtml(rec.status)}
             </span>
+            ${rec.note ? `<div class="text-[10px] text-slate-400 mt-0.5 max-w-[180px] truncate" title="${this.escapeHtml(rec.note)}">${this.escapeHtml(rec.note)}</div>` : ''}
           </td>
           <td class="py-2.5 px-4 text-xs text-slate-400 font-mono">
-            ${this.escapeHtml(rec.confidence)}%
+            ${confText}
           </td>
           <td class="py-2.5 px-4 text-right">
             <button data-delete-record-id="${this.escapeHtml(rec.id)}" data-delete-record-index="${origIdx}" class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold transition-all border border-rose-500/30">
@@ -1171,8 +1502,14 @@ const AdminApp = {
     });
 
     const rowsHtml = targetRecords.map((r, i) => {
-      const modeLabel = r.mode === 'IN' ? 'Masuk (IN)' : 'Pulang (OUT)';
-      const statusColor = r.status === 'Tepat Waktu' ? '#059669' : (r.status === 'Terlambat' ? '#d97706' : '#2563eb');
+      const isAbsentMode = r.mode === 'ABSENT';
+      const modeLabel = r.mode === 'IN' ? 'Masuk (IN)' : (isAbsentMode ? 'Tidak Hadir' : 'Pulang (OUT)');
+      const statusColor = r.status === 'Tepat Waktu'
+        ? '#059669'
+        : (r.status === 'Terlambat' ? '#d97706' : (isAbsentMode ? '#7c3aed' : '#2563eb'));
+      const statusDisplay = isAbsentMode && r.note ? `${this.escapeHtml(r.status)} (${this.escapeHtml(r.note)})` : this.escapeHtml(r.status);
+      const timeDisplay = isAbsentMode ? '-' : `${this.escapeHtml(r.time)} WIB`;
+      const confDisplay = isAbsentMode || r.confidence === '-' || r.confidence == null ? '-' : `${this.escapeHtml(r.confidence)}%`;
       return `
         <tr style="border-bottom: 1px solid #e2e8f0; font-size: 11px;">
           <td style="padding: 6px 8px; text-align: center;">${i + 1}</td>
@@ -1180,10 +1517,10 @@ const AdminApp = {
           <td style="padding: 6px 8px; font-family: monospace;">${this.escapeHtml(r.nip)}</td>
           <td style="padding: 6px 8px;">${this.escapeHtml(r.department || 'PLN PUSHARLIS')}</td>
           <td style="padding: 6px 8px; text-align: center; font-weight: bold;">${modeLabel}</td>
-          <td style="padding: 6px 8px; text-align: center; font-family: monospace;">${this.escapeHtml(r.time)} WIB</td>
+          <td style="padding: 6px 8px; text-align: center; font-family: monospace;">${timeDisplay}</td>
           <td style="padding: 6px 8px; text-align: center;">${this.escapeHtml(r.date)}</td>
-          <td style="padding: 6px 8px; text-align: center; font-weight: bold; color: ${statusColor};">${this.escapeHtml(r.status)}</td>
-          <td style="padding: 6px 8px; text-align: center;">${this.escapeHtml(r.confidence || 98)}%</td>
+          <td style="padding: 6px 8px; text-align: center; font-weight: bold; color: ${statusColor};">${statusDisplay}</td>
+          <td style="padding: 6px 8px; text-align: center;">${confDisplay}</td>
         </tr>
       `;
     }).join('');
@@ -1193,6 +1530,7 @@ const AdminApp = {
     const totalOut = targetRecords.filter(r => r.mode === 'OUT').length;
     const totalLate = targetRecords.filter(r => r.mode === 'IN' && r.status === 'Terlambat').length;
     const totalOnTime = targetRecords.filter(r => r.mode === 'IN' && r.status === 'Tepat Waktu').length;
+    const totalAbsentStatus = targetRecords.filter(r => r.mode === 'ABSENT').length;
 
     const htmlContent = `
       <!DOCTYPE html>
@@ -1364,6 +1702,10 @@ const AdminApp = {
           <div class="summary-box">
             Terlambat Masuk:
             <strong style="color: #d97706;">${totalLate} Pegawai</strong>
+          </div>
+          <div class="summary-box">
+            Tidak Hadir (Izin/Sakit/Cuti/Dinas):
+            <strong style="color: #7c3aed;">${totalAbsentStatus} Log</strong>
           </div>
         </div>
 
