@@ -777,12 +777,12 @@ const App = {
   triggerManualNow() {
     const video = document.getElementById('scannerVideo');
     if (!video || video.readyState < 2) {
-      alert('Kamera belum siap! Pastikan webcam aktif.');
+      PLNDialog.alert('Kamera belum siap! Pastikan webcam aktif.', { type: 'warning' });
       return;
     }
 
     if (this.employees.length === 0) {
-      alert('Belum ada data pegawai! Silakan klik "+ Daftar Pegawai Baru" terlebih dahulu.');
+      PLNDialog.alert('Belum ada data pegawai! Silakan klik "+ Daftar Pegawai Baru" terlebih dahulu.', { type: 'warning' });
       return;
     }
 
@@ -1333,7 +1333,7 @@ const App = {
   // Export Excel (.xlsx) rapi & terformat
   exportCSV() {
     if (this.records.length === 0) {
-      alert('Belum ada data untuk diekspor!');
+      PLNDialog.alert('Belum ada data untuk diekspor!', { type: 'warning' });
       return;
     }
 
@@ -1349,7 +1349,7 @@ const App = {
       return;
     }
 
-    alert('Modul Export Excel sedang dimuat, silakan coba sesaat lagi.');
+    PLNDialog.alert('Modul Export Excel sedang dimuat, silakan coba sesaat lagi.', { type: 'info' });
   },
 
   // Modal Registrasi Pegawai Baru (Camera Handoff Bebas Konflik)
@@ -1407,7 +1407,7 @@ const App = {
     const badge = document.getElementById('regStatusBadge');
 
     if (!video || video.readyState < 2) {
-      alert('Kamera belum siap, mohon tunggu sebentar.');
+      PLNDialog.alert('Kamera belum siap, mohon tunggu sebentar.', { type: 'warning' });
       return;
     }
 
@@ -1478,12 +1478,12 @@ const App = {
     const name = document.getElementById('regName').value.trim();
 
     if (!name) {
-      alert('Nama pegawai wajib diisi!');
+      PLNDialog.alert('Nama pegawai wajib diisi!', { type: 'warning' });
       return;
     }
 
     if (!this.tempDescriptor || !this.tempPhoto) {
-      alert('Wajah belum terverifikasi AI! Silakan tekan "Ambil Foto Biometrik" (atau "Foto Ulang" jika wajah gagal terdeteksi).');
+      PLNDialog.alert('Wajah belum terverifikasi AI! Silakan tekan "Ambil Foto Biometrik" (atau "Foto Ulang" jika wajah gagal terdeteksi).', { type: 'warning' });
       return;
     }
 
@@ -1508,7 +1508,7 @@ const App = {
     this.saveEmployees();
     this.renderStats();
 
-    alert(`Pegawai "${name}" berhasil didaftarkan ke sistem Face ID!`);
+    PLNDialog.alert(`Pegawai "${name}" berhasil didaftarkan ke sistem Face ID!`, { title: 'Pendaftaran Berhasil', type: 'success' });
     this.closeRegisterModal();
     this.retakeRegFace();
     document.getElementById('formRegister').reset();
@@ -1557,12 +1557,12 @@ const App = {
     }).join('');
   },
 
-  deleteEmployeeByNip(nip) {
+  async deleteEmployeeByNip(nip) {
     const idx = this.employees.findIndex((e) => e.nip === nip);
     if (idx === -1) return;
     const emp = this.employees[idx];
 
-    if (confirm(`Yakin ingin menghapus pegawai "${emp.name}"?`)) {
+    if (await PLNDialog.confirm(`Yakin ingin menghapus pegawai "${emp.name}"?`, { title: 'Hapus Pegawai', confirmText: 'Ya, Hapus' })) {
       this.employees.splice(idx, 1);
       this.saveEmployees();
       this.renderEmployeesList();

@@ -184,7 +184,7 @@ const AdminApp = {
       window.location.href = 'index.html';
     } catch (error) {
       console.error('Logout gagal:', error);
-      alert(error.message || 'Tidak dapat mengakhiri sesi admin.');
+      PLNDialog.alert(error.message || 'Tidak dapat mengakhiri sesi admin.', { type: 'error' });
     }
   },
 
@@ -382,13 +382,13 @@ const AdminApp = {
       this.updateSyncBadge(true);
 
       if (!silent) {
-        alert(`✓ Terhubung ke Server Hosting!\n\nJumlah Pegawai: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} data\n\nSemua perubahan di laptop langsung tersinkron ke HP secara otomatis.`);
+        PLNDialog.alert(`Terhubung ke Server Hosting!\n\nJumlah Pegawai: ${this.employees.length} orang\nJumlah Riwayat Presensi: ${this.records.length} data\n\nSemua perubahan di laptop langsung tersinkron ke HP secara otomatis.`, { title: 'Sinkronisasi Berhasil', type: 'success' });
       }
     } catch (e) {
       console.warn('Sync gagal:', e);
       this.updateSyncBadge(false);
       if (!silent) {
-        alert('Gagal menghubungi server hosting: ' + (e.message || e));
+        PLNDialog.alert('Gagal menghubungi server hosting: ' + (e.message || e), { type: 'error' });
       }
     } finally {
       this.isSyncingFromServer = false;
@@ -577,7 +577,7 @@ const AdminApp = {
     const lockEarlyOut = lockEl ? lockEl.checked : true;
 
     if (!jamMasuk || !jamBukaPulang) {
-      alert('Mohon masukkan jam masuk dan jam buka pulang dengan format jam yang benar.');
+      PLNDialog.alert('Mohon masukkan jam masuk dan jam buka pulang dengan format jam yang benar.', { type: 'warning' });
       return;
     }
 
@@ -600,8 +600,8 @@ const AdminApp = {
     }
   },
 
-  resetSettingsDefault() {
-    if (!confirm('Kembalikan ketentuan jam kerja ke standar PLN (Batas Masuk 07:30 WIB, Buka Pulang 16:00 WIB)?')) {
+  async resetSettingsDefault() {
+    if (!(await PLNDialog.confirm('Kembalikan ketentuan jam kerja ke standar PLN (Batas Masuk 07:30 WIB, Buka Pulang 16:00 WIB)?', { title: 'Reset Jam Kerja' }))) {
       return;
     }
     this.settings = {
@@ -670,7 +670,7 @@ const AdminApp = {
     });
 
     if (absentList.length === 0 && excusedList.length === 0) {
-      alert('Luar biasa! Seluruh pegawai PLN PUSHARLIS sudah hadir (IN) hari ini.');
+      PLNDialog.alert('Luar biasa! Seluruh pegawai PLN PUSHARLIS sudah hadir (IN) hari ini.', { title: 'Semua Pegawai Hadir', type: 'success' });
       return;
     }
 
@@ -702,7 +702,7 @@ const AdminApp = {
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => {
-        alert(`✓ Berhasil menyalin daftar pegawai belum/tidak hadir ke clipboard! Siap dipaste ke WhatsApp / Chat.`);
+        PLNDialog.alert('Berhasil menyalin daftar pegawai belum/tidak hadir ke clipboard! Siap dipaste ke WhatsApp / Chat.', { title: 'Disalin ke Clipboard', type: 'success' });
       }).catch(() => {
         prompt('Salin teks daftar belum hadir di bawah:', text);
       });
@@ -877,12 +877,12 @@ const AdminApp = {
 
   },
 
-  deleteEmployeeByNip(nip) {
+  async deleteEmployeeByNip(nip) {
     const index = this.employees.findIndex((e) => e.nip === nip);
     if (index === -1) return;
     const emp = this.employees[index];
 
-    if (confirm(`Yakin ingin menghapus pegawai "${emp.name}" (NIP: ${emp.nip}) dari database?`)) {
+    if (await PLNDialog.confirm(`Yakin ingin menghapus pegawai "${emp.name}" (NIP: ${emp.nip}) dari database?`, { title: 'Hapus Pegawai', confirmText: 'Ya, Hapus' })) {
       this.employees.splice(index, 1);
       this.saveEmployees({ action: 'delete_employee', nip });
       this.renderEmployeesTable();
@@ -937,7 +937,7 @@ const AdminApp = {
     const badge = document.getElementById('regStatusBadge');
 
     if (!video || video.readyState < 2) {
-      alert('Kamera belum siap, mohon tunggu sebentar.');
+      PLNDialog.alert('Kamera belum siap, mohon tunggu sebentar.', { type: 'warning' });
       return;
     }
 
@@ -1127,7 +1127,7 @@ const AdminApp = {
     try {
       const { photoUrl, desc } = await this.extractPhotoDescriptorFromFile(file);
       if (!desc || desc.length !== 128) {
-        alert('Wajah tidak terdeteksi jelas pada foto! Gunakan foto wajah yang menghadap depan dengan pencahayaan cukup.');
+        PLNDialog.alert('Wajah tidak terdeteksi jelas pada foto! Gunakan foto wajah yang menghadap depan dengan pencahayaan cukup.', { type: 'warning' });
         return;
       }
 
@@ -1139,9 +1139,9 @@ const AdminApp = {
       this.employees[empIndex] = updatedEmp;
       this.saveEmployees({ action: 'upsert_employee', employee: updatedEmp });
       this.renderEmployeesTable();
-      alert(`✓ Foto wajah "${updatedEmp.name}" berhasil diperbarui & terverifikasi AI 128D!`);
+      PLNDialog.alert(`Foto wajah "${updatedEmp.name}" berhasil diperbarui & terverifikasi AI 128D!`, { title: 'Foto Diperbarui', type: 'success' });
     } catch (err) {
-      alert(err.message || 'Gagal mengunggah foto pegawai.');
+      PLNDialog.alert(err.message || 'Gagal mengunggah foto pegawai.', { type: 'error' });
     } finally {
       if (event.target) event.target.value = '';
     }
@@ -1195,13 +1195,13 @@ const AdminApp = {
     const note = (document.getElementById('absentNote')?.value || '').trim();
 
     if (!nip || !date) {
-      alert('Mohon pilih pegawai dan tanggal terlebih dahulu.');
+      PLNDialog.alert('Mohon pilih pegawai dan tanggal terlebih dahulu.', { type: 'warning' });
       return;
     }
 
     const emp = this.employees.find((item) => item.nip === nip);
     if (!emp) {
-      alert('Data pegawai tidak ditemukan.');
+      PLNDialog.alert('Data pegawai tidak ditemukan.', { type: 'error' });
       return;
     }
 
@@ -1209,7 +1209,7 @@ const AdminApp = {
       (r) => r.date === date && r.mode === 'IN' && this.isRecordForEmployee(r, emp)
     );
     if (alreadyCheckedIn) {
-      alert(`Pegawai "${emp.name}" sudah melakukan presensi Masuk (IN) pada tanggal ${date}.`);
+      PLNDialog.alert(`Pegawai "${emp.name}" sudah melakukan presensi Masuk (IN) pada tanggal ${date}.`, { type: 'warning' });
       return;
     }
 
@@ -1247,7 +1247,7 @@ const AdminApp = {
     this.renderEmployeesTable();
     this.renderRecordsTable();
 
-    alert(`✓ Status "${status}" untuk "${emp.name}" pada tanggal ${date} berhasil disimpan!`);
+    PLNDialog.alert(`Status "${status}" untuk "${emp.name}" pada tanggal ${date} berhasil disimpan!`, { title: 'Status Disimpan', type: 'success' });
     this.closeAbsentModal();
   },
 
@@ -1256,12 +1256,12 @@ const AdminApp = {
     const name = document.getElementById('regName').value.trim();
 
     if (!name) {
-      alert('Nama pegawai wajib diisi!');
+      PLNDialog.alert('Nama pegawai wajib diisi!', { type: 'warning' });
       return;
     }
 
     if (!this.tempDescriptor || !this.tempPhoto) {
-      alert('Wajah belum terverifikasi AI! Silakan tekan "Ambil Foto Biometrik" (atau "Foto Ulang" jika wajah tidak terdeteksi).');
+      PLNDialog.alert('Wajah belum terverifikasi AI! Silakan tekan "Ambil Foto Biometrik" atau "Upload Foto" (atau "Foto Ulang" jika wajah tidak terdeteksi).', { type: 'warning' });
       return;
     }
 
@@ -1285,7 +1285,7 @@ const AdminApp = {
     this.renderStats();
     this.renderEmployeesTable();
 
-    alert(`Pegawai "${name}" berhasil didaftarkan ke sistem Face ID!`);
+    PLNDialog.alert(`Pegawai "${name}" berhasil didaftarkan ke sistem Face ID!`, { title: 'Pendaftaran Berhasil', type: 'success' });
     this.closeRegisterModal();
   },
 
@@ -1418,7 +1418,7 @@ const AdminApp = {
     this.renderRecordsTable();
   },
 
-  deleteRecord(recIdOrIdx, fallbackIdx) {
+  async deleteRecord(recIdOrIdx, fallbackIdx) {
     let idx = -1;
     if (typeof recIdOrIdx === 'string') {
       idx = this.records.findIndex((r) => r.id === recIdOrIdx);
@@ -1430,7 +1430,7 @@ const AdminApp = {
     }
     if (idx === -1) return;
 
-    if (confirm('Hapus baris catatan presensi ini?')) {
+    if (await PLNDialog.confirm('Hapus baris catatan presensi ini?', { title: 'Hapus Catatan', confirmText: 'Ya, Hapus' })) {
       const [deletedRecord] = this.records.splice(idx, 1);
       this.saveRecords({ action: 'delete_record', recordId: deletedRecord.id, record: deletedRecord });
       this.renderRecordsTable();
@@ -1438,8 +1438,8 @@ const AdminApp = {
     }
   },
 
-  clearRecords() {
-    if (confirm('Peringatan: Yakin ingin menghapus SELURUH riwayat presensi yang tersimpan?')) {
+  async clearRecords() {
+    if (await PLNDialog.confirm('Peringatan: Yakin ingin menghapus SELURUH riwayat presensi yang tersimpan?', { title: 'Hapus Semua Riwayat', confirmText: 'Ya, Hapus Semua' })) {
       this.records = [];
       this.saveRecords({ action: 'clear_records' });
       this.renderRecordsTable();
@@ -1452,7 +1452,7 @@ const AdminApp = {
     const targetRecords = this.getFilteredRecords();
 
     if (targetRecords.length === 0) {
-      alert('Tidak ada data riwayat presensi yang sesuai dengan filter tanggal yang dipilih untuk diekspor!');
+      PLNDialog.alert('Tidak ada data riwayat presensi yang sesuai dengan filter tanggal yang dipilih untuk diekspor!', { type: 'warning' });
       return;
     }
 
@@ -1472,7 +1472,7 @@ const AdminApp = {
       return;
     }
 
-    alert('Modul Export Excel sedang dimuat, silakan coba sesaat lagi.');
+    PLNDialog.alert('Modul Export Excel sedang dimuat, silakan coba sesaat lagi.', { type: 'info' });
   },
 
   // ── CETAK LAPORAN RESMI SDM / PDF (Kop Surat Resmi PLN PUSHARLIS) ──
@@ -1480,7 +1480,7 @@ const AdminApp = {
     const targetRecords = this.getFilteredRecords();
 
     if (targetRecords.length === 0) {
-      alert('Tidak ada data riwayat presensi yang sesuai dengan filter tanggal yang dipilih untuk dicetak!');
+      PLNDialog.alert('Tidak ada data riwayat presensi yang sesuai dengan filter tanggal yang dipilih untuk dicetak!', { type: 'warning' });
       return;
     }
 
@@ -1490,7 +1490,7 @@ const AdminApp = {
 
     const printWin = window.open('', '_blank', 'width=1000,height=800');
     if (!printWin) {
-      alert('Browser memblokir pop-up jendela cetak. Mohon izinkan pop-up untuk situs ini.');
+      PLNDialog.alert('Browser memblokir pop-up jendela cetak. Mohon izinkan pop-up untuk situs ini.', { type: 'warning' });
       return;
     }
 
