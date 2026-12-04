@@ -372,31 +372,23 @@ const App = {
     if (outEl) outEl.innerHTML = `• <strong>Jam Pulang (OUT):</strong> Dibuka Pukul ${this.escapeHtml(pulang)} WIB`;
   },
 
-  // Toggle IN / OUT / ABSENT Mode
+  // Toggle IN / OUT Mode
   setMode(m) {
-    this.mode = m;
+    this.mode = m === 'OUT' ? 'OUT' : 'IN';
     const btnIn = document.getElementById('btnModeIn');
     const btnOut = document.getElementById('btnModeOut');
-    const btnAbsent = document.getElementById('btnModeAbsent');
     const badge = document.getElementById('currentModeBadge');
 
     const inactiveCls = 'flex-1 min-w-0 py-3 sm:py-3.5 px-2 sm:px-4 rounded-2xl font-bold text-[10px] sm:text-sm tracking-wide bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center gap-1 sm:gap-2 transition-all';
 
     if (btnIn) btnIn.className = inactiveCls;
     if (btnOut) btnOut.className = inactiveCls;
-    if (btnAbsent) btnAbsent.className = inactiveCls;
 
-    if (m === 'IN') {
+    if (this.mode === 'IN') {
       if (btnIn) btnIn.className = 'flex-1 min-w-0 py-3 sm:py-3.5 px-2 sm:px-4 rounded-2xl font-black text-[10px] sm:text-sm tracking-wide bg-gradient-to-r from-teal-500 to-cyan-500 text-white shadow-lg shadow-cyan-500/30 flex items-center justify-center gap-1 sm:gap-2 transition-all transform scale-[1.01]';
       if (badge) {
         badge.innerHTML = '⚡ MODE: <strong>IN (ABSEN MASUK)</strong>';
         badge.className = 'inline-flex flex-1 sm:flex-none items-center justify-center px-2 sm:px-3.5 py-1.5 rounded-full text-[10px] sm:text-xs text-center font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40';
-      }
-    } else if (m === 'ABSENT') {
-      if (btnAbsent) btnAbsent.className = 'flex-1 min-w-0 py-3 sm:py-3.5 px-2 sm:px-4 rounded-2xl font-black text-[10px] sm:text-sm tracking-wide bg-gradient-to-r from-indigo-500 to-purple-500 text-white shadow-lg shadow-indigo-500/30 flex items-center justify-center gap-1 sm:gap-2 transition-all transform scale-[1.01]';
-      if (badge) {
-        badge.innerHTML = '📝 MODE: <strong>IZIN / TIDAK HADIR</strong>';
-        badge.className = 'inline-flex flex-1 sm:flex-none items-center justify-center px-2 sm:px-3.5 py-1.5 rounded-full text-[10px] sm:text-xs text-center font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40';
       }
     } else {
       if (btnOut) btnOut.className = 'flex-1 min-w-0 py-3 sm:py-3.5 px-2 sm:px-4 rounded-2xl font-black text-[10px] sm:text-sm tracking-wide bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-lg shadow-orange-500/30 flex items-center justify-center gap-1 sm:gap-2 transition-all transform scale-[1.01]';
@@ -830,40 +822,6 @@ const App = {
     const [outH, outM] = (this.settings.jamBukaPulang || '16:00').split(':').map(Number);
     const outLimitMinutes = outH * 60 + outM;
 
-    // ── GUARD 0: MODE IZIN / TIDAK HADIR VIA FACE ID ──
-    if (this.mode === 'ABSENT') {
-      const existingToday = this.records.find(
-        (r) => this.isRecordForEmployee(r, emp) && r.date === dateStr && (r.mode === 'IN' || r.mode === 'ABSENT')
-      );
-      if (existingToday) {
-        const warnKey = `${dateStr}_${this.getEmployeeIdentity(emp)}_ABSENT_${existingToday.mode}`;
-        const label = existingToday.mode === 'IN' ? 'masuk' : 'izin / tidak hadir';
-        if (!this.warnedKeys.has(warnKey)) {
-          this.warnedKeys.add(warnKey);
-          this.showWarningModal(emp, existingToday);
-          this.playWarning();
-          this.speak(`Perhatian, ${emp.name} sudah tercatat ${label} hari ini.`);
-        } else {
-          const statusEl = document.getElementById('scannerStatusText');
-          if (statusEl) {
-            statusEl.innerHTML = `🔵 ${this.escapeHtml(emp.name)} sudah tercatat ${label} hari ini`;
-          }
-        }
-        setTimeout(() => { this.scanCooldown = false; }, 3500);
-        return;
-      }
-
-      const snapshot = window.faceEngine.captureSnapshot(video);
-      this.openKioskAbsentModal({
-        emp,
-        confidence,
-        snapshot: snapshot || emp.photo,
-        dateStr,
-        timeStr
-      });
-      return;
-    }
-
     // ── GUARD 1: BLOKIR ABSEN PULANG JIKA BELUM JAM BUKA (default: 16:00 WIB) ──
     if (this.mode === 'OUT' && this.settings.lockEarlyOut !== false && currentMinutes < outLimitMinutes) {
       const openTime = this.settings.jamBukaPulang || '16:00';
@@ -1011,84 +969,107 @@ const App = {
     if (modal) modal.classList.add('hidden');
   },
 
-  openKioskAbsentModal(ctx) {
-    this.pendingAbsentContext = ctx;
+  openKioskAbsentModal() {
+    this.scanCooldown = true;
     const modal = document.getElementById('modalKioskAbsent');
-    if (!modal) {
-      this.scanCooldown = false;
-      return;
-    }
-
-    const photoEl = document.getElementById('kaPhoto');
-    const nameEl = document.getElementById('kaName');
-    const nipEl = document.getElementById('kaNip');
-    const confEl = document.getElementById('kaConfidence');
+    const select = document.getElementById('kioskAbsentEmpNip');
+    const dateInput = document.getElementById('kioskAbsentDate');
     const noteEl = document.getElementById('kioskAbsentNote');
 
-    if (photoEl) photoEl.src = ctx.snapshot || 'pln-logo.png';
-    if (nameEl) nameEl.textContent = ctx.emp.name;
-    if (nipEl) nipEl.textContent = `NIP: ${ctx.emp.nip} • ${ctx.emp.department || 'PLN PUSHARLIS'}`;
-    if (confEl) confEl.textContent = `🎯 ${ctx.confidence ?? 98}% Match`;
+    if (select) {
+      const options = this.employees
+        .slice()
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'id'))
+        .map((emp) => `<option value="${this.escapeHtml(emp.nip)}">${this.escapeHtml(emp.name)} (${this.escapeHtml(emp.nip)})</option>`)
+        .join('');
+      select.innerHTML = `<option value="">-- Pilih Pegawai --</option>${options}`;
+      select.value = '';
+    }
+
+    if (dateInput) dateInput.value = this.getTodayString();
     if (noteEl) noteEl.value = '';
 
     const defaultRadio = document.querySelector('input[name="kioskAbsentStatus"][value="Izin"]');
     if (defaultRadio) defaultRadio.checked = true;
 
-    this.playChime();
-    modal.classList.remove('hidden');
+    if (modal) modal.classList.remove('hidden');
   },
 
   closeKioskAbsentModal() {
     const modal = document.getElementById('modalKioskAbsent');
     if (modal) modal.classList.add('hidden');
-    this.pendingAbsentContext = null;
+    const form = document.getElementById('formKioskAbsent');
+    if (form) form.reset();
     setTimeout(() => {
       this.scanCooldown = false;
-    }, 2500);
+    }, 1000);
   },
 
   submitKioskAbsent(e) {
     e.preventDefault();
-    const ctx = this.pendingAbsentContext;
-    if (!ctx) {
-      this.closeKioskAbsentModal();
-      return;
-    }
-
+    const nip = document.getElementById('kioskAbsentEmpNip')?.value || '';
+    const date = document.getElementById('kioskAbsentDate')?.value || '';
     const status = document.querySelector('input[name="kioskAbsentStatus"]:checked')?.value || 'Izin';
     const note = (document.getElementById('kioskAbsentNote')?.value || '').trim();
 
+    if (!nip || !date) {
+      PLNDialog.alert('Mohon pilih pegawai dan tanggal terlebih dahulu.', { type: 'warning' });
+      return;
+    }
+
+    const emp = this.employees.find((item) => item.nip === nip);
+    if (!emp) {
+      PLNDialog.alert('Data pegawai tidak ditemukan.', { type: 'error' });
+      return;
+    }
+
+    const alreadyCheckedIn = this.records.find(
+      (r) => r.date === date && r.mode === 'IN' && this.isRecordForEmployee(r, emp)
+    );
+    if (alreadyCheckedIn) {
+      PLNDialog.alert(`Pegawai "${emp.name}" sudah melakukan presensi Masuk (IN) pada tanggal ${date}.`, { type: 'warning' });
+      return;
+    }
+
+    const existingAbsent = this.records.find(
+      (r) => r.date === date && r.mode === 'ABSENT' && this.isRecordForEmployee(r, emp)
+    );
+    if (existingAbsent) {
+      PLNDialog.alert(`Pegawai "${emp.name}" sudah tercatat Tidak Hadir (${existingAbsent.status}) pada tanggal ${date}.`, { type: 'warning' });
+      return;
+    }
+
+    const nowTime = new Date().toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+
     const newRecord = {
       id: 'pln-abs-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
-      nip: ctx.emp.nip,
-      name: ctx.emp.name,
-      department: ctx.emp.department || 'PLN PUSHARLIS',
+      nip: emp.nip,
+      name: emp.name,
+      department: emp.department || 'PLN PUSHARLIS',
       mode: 'ABSENT',
-      time: ctx.timeStr,
-      date: ctx.dateStr,
+      time: nowTime,
+      date,
       status,
       note,
-      confidence: ctx.confidence,
-      snapshot: ctx.snapshot || ctx.emp.photo || ''
+      confidence: '-',
+      snapshot: emp.photo || ''
     };
 
     this.records.unshift(newRecord);
     this.saveRecords(newRecord);
 
-    const modal = document.getElementById('modalKioskAbsent');
-    if (modal) modal.classList.add('hidden');
-    this.pendingAbsentContext = null;
+    this.closeKioskAbsentModal();
 
     this.playChime();
     this.triggerConfetti();
-    this.speak(`Pengajuan ${status} berhasil dicatat untuk ${ctx.emp.name}.`);
+    this.speak(`Status ${status} berhasil dicatat untuk ${emp.name}.`);
     this.showSuccessModal(newRecord);
     this.renderStats();
     this.renderLogTable();
-
-    setTimeout(() => {
-      this.scanCooldown = false;
-    }, 5000);
   },
 
   showWarningModal(emp, existingRecord) {
