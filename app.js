@@ -90,7 +90,10 @@ const App = {
   },
 
   getPublicRecordData(record) {
-    const { snapshot, ...publicData } = record;
+    const { snapshot, attachment, ...publicData } = record;
+    if (attachment || record.hasAttachment) {
+      publicData.hasAttachment = true;
+    }
     return publicData;
   },
 
@@ -971,6 +974,12 @@ const App = {
 
   openKioskAbsentModal() {
     this.scanCooldown = true;
+    this.kioskAbsentPhotoData = '';
+    this.kioskAbsentPhotoManual = false;
+    this.kioskAbsentLetterData = '';
+    this.kioskAbsentLetterName = '';
+    this.kioskAbsentLetterType = '';
+
     const modal = document.getElementById('modalKioskAbsent');
     const select = document.getElementById('kioskAbsentEmpNip');
     const dateInput = document.getElementById('kioskAbsentDate');
@@ -992,7 +1001,127 @@ const App = {
     const defaultRadio = document.querySelector('input[name="kioskAbsentStatus"][value="Izin"]');
     if (defaultRadio) defaultRadio.checked = true;
 
+    this.clearKioskAbsentLetter();
+
+    const video = document.getElementById('scannerVideo');
+    const autoSnap = video && window.faceEngine ? window.faceEngine.captureSnapshot(video) : null;
+    if (autoSnap) {
+      this.kioskAbsentPhotoData = autoSnap;
+      this.updateKioskAbsentPhotoPreview(autoSnap, 'Foto diambil otomatis dari kamera');
+    } else {
+      this.updateKioskAbsentPhotoPreview('pln-logo.png', 'Pilih pegawai atau ambil/upload foto wajah');
+    }
+
     if (modal) modal.classList.remove('hidden');
+  },
+
+  updateKioskAbsentPhotoPreview(src, statusText) {
+    const img = document.getElementById('kioskAbsentPhotoPreview');
+    const statusEl = document.getElementById('kioskAbsentPhotoStatus');
+    if (img) img.src = src || 'pln-logo.png';
+    if (statusEl) statusEl.textContent = statusText || '';
+  },
+
+  onKioskAbsentEmployeeChange() {
+    if (this.kioskAbsentPhotoManual) return;
+    const nip = document.getElementById('kioskAbsentEmpNip')?.value || '';
+    const emp = this.employees.find((item) => item.nip === nip);
+    if (emp && emp.photo) {
+      this.kioskAbsentPhotoData = emp.photo;
+      this.updateKioskAbsentPhotoPreview(emp.photo, `Foto profil: ${emp.name}`);
+    } else if (!this.kioskAbsentPhotoData) {
+      this.updateKioskAbsentPhotoPreview('pln-logo.png', 'Belum ada foto wajah diambil');
+    }
+  },
+
+  captureKioskAbsentPhoto() {
+    const video = document.getElementById('scannerVideo');
+    const snap = video && window.faceEngine ? window.faceEngine.captureSnapshot(video) : null;
+    if (!snap) {
+      PLNDialog.alert('Kamera belum siap atau tidak aktif. Silakan gunakan tombol Upload Foto.', { type: 'warning' });
+      return;
+    }
+    this.kioskAbsentPhotoData = snap;
+    this.kioskAbsentPhotoManual = true;
+    this.updateKioskAbsentPhotoPreview(snap, '✓ Foto wajah berhasil diambil dari kamera');
+  },
+
+  handleKioskAbsentPhotoUpload(event) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      PLNDialog.alert('Format foto harus berupa gambar (JPG/PNG).', { type: 'warning' });
+      event.target.value = '';
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      PLNDialog.alert('Ukuran foto maksimal 2 MB.', { type: 'warning' });
+      event.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      this.kioskAbsentPhotoData = String(reader.result || '');
+      this.kioskAbsentPhotoManual = true;
+      this.updateKioskAbsentPhotoPreview(this.kioskAbsentPhotoData, `✓ Foto diupload: ${file.name}`);
+    };
+    reader.readAsDataURL(file);
+  },
+
+  handleKioskAbsentLetterUpload(event) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    const isImage = file.type.startsWith('image/');
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    if (!isImage && !isPdf) {
+      PLNDialog.alert('Format surat harus berupa gambar (JPG/PNG) atau PDF.', { type: 'warning' });
+      event.target.value = '';
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      PLNDialog.alert('Ukuran file surat maksimal 2 MB.', { type: 'warning' });
+      event.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      this.kioskAbsentLetterData = String(reader.result || '');
+      this.kioskAbsentLetterName = file.name;
+      this.kioskAbsentLetterType = file.type || (isPdf ? 'application/pdf' : 'image/jpeg');
+
+      const box = document.getElementById('kioskAbsentLetterPreviewBox');
+      const img = document.getElementById('kioskAbsentLetterImg');
+      const icon = document.getElementById('kioskAbsentLetterIcon');
+      const nameEl = document.getElementById('kioskAbsentLetterName');
+
+      if (nameEl) nameEl.textContent = file.name;
+      if (isImage && img) {
+        img.src = this.kioskAbsentLetterData;
+        img.classList.remove('hidden');
+        if (icon) icon.classList.add('hidden');
+      } else {
+        if (img) img.classList.add('hidden');
+        if (icon) icon.classList.remove('hidden');
+      }
+      if (box) box.classList.remove('hidden');
+    };
+    reader.readAsDataURL(file);
+  },
+
+  clearKioskAbsentLetter() {
+    this.kioskAbsentLetterData = '';
+    this.kioskAbsentLetterName = '';
+    this.kioskAbsentLetterType = '';
+    const input = document.getElementById('kioskAbsentLetterInput');
+    const box = document.getElementById('kioskAbsentLetterPreviewBox');
+    const img = document.getElementById('kioskAbsentLetterImg');
+    if (input) input.value = '';
+    if (img) {
+      img.src = '';
+      img.classList.add('hidden');
+    }
+    if (box) box.classList.add('hidden');
   },
 
   closeKioskAbsentModal() {
@@ -1000,6 +1129,11 @@ const App = {
     if (modal) modal.classList.add('hidden');
     const form = document.getElementById('formKioskAbsent');
     if (form) form.reset();
+    const photoInput = document.getElementById('kioskAbsentPhotoInput');
+    if (photoInput) photoInput.value = '';
+    this.clearKioskAbsentLetter();
+    this.kioskAbsentPhotoData = '';
+    this.kioskAbsentPhotoManual = false;
     setTimeout(() => {
       this.scanCooldown = false;
     }, 1000);
@@ -1056,7 +1190,11 @@ const App = {
       status,
       note,
       confidence: '-',
-      snapshot: emp.photo || ''
+      snapshot: this.kioskAbsentPhotoData || emp.photo || '',
+      attachment: this.kioskAbsentLetterData || '',
+      attachmentName: this.kioskAbsentLetterName || '',
+      attachmentType: this.kioskAbsentLetterType || '',
+      hasAttachment: Boolean(this.kioskAbsentLetterData)
     };
 
     this.records.unshift(newRecord);
@@ -1327,6 +1465,7 @@ const App = {
             }">
               ${this.escapeHtml(r.status)}
             </span>
+            ${(r.attachment || r.hasAttachment) ? `<div class="text-[10px] text-indigo-600 font-semibold mt-0.5">📎 ${this.escapeHtml(r.attachmentName || 'Surat terlampir')}</div>` : ''}
           </td>
           <td class="py-3 px-3 text-[10px] text-teal-700 font-bold">
             ${this.escapeHtml(r.confidence)}%

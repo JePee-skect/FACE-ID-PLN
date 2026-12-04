@@ -186,7 +186,11 @@ function getPublicEmployeeData(employee) {
 
 function getPublicRecordData(record) {
   const publicRecord = Object.assign({}, record);
+  if (publicRecord.attachment || publicRecord.hasAttachment) {
+    publicRecord.hasAttachment = true;
+  }
   delete publicRecord.snapshot;
+  delete publicRecord.attachment;
   return publicRecord;
 }
 

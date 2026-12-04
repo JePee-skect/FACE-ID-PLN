@@ -276,9 +276,29 @@
       <form id="formKioskAbsent" onsubmit="App.submitKioskAbsent(event)" class="space-y-4">
         <div class="space-y-1.5">
           <label for="kioskAbsentEmpNip" class="block text-xs font-bold text-slate-300">Pilih Pegawai *</label>
-          <select id="kioskAbsentEmpNip" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 focus:border-indigo-400 focus:outline-none text-white text-xs sm:text-sm">
+          <select id="kioskAbsentEmpNip" onchange="App.onKioskAbsentEmployeeChange()" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 focus:border-indigo-400 focus:outline-none text-white text-xs sm:text-sm">
             <option value="">-- Pilih Pegawai --</option>
           </select>
+        </div>
+
+        <!-- Foto Wajah -->
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-300">Foto Wajah</label>
+          <div class="flex items-center gap-3 p-3 rounded-2xl bg-slate-800/70 border border-slate-700">
+            <img id="kioskAbsentPhotoPreview" src="pln-logo.png" alt="Foto Wajah" class="w-16 h-16 rounded-xl object-cover border border-indigo-400/50 bg-slate-900 shrink-0" />
+            <div class="flex-1 min-w-0 space-y-2">
+              <div id="kioskAbsentPhotoStatus" class="text-[11px] text-slate-400 truncate">Belum ada foto wajah diambil</div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="App.captureKioskAbsentPhoto()" class="px-2.5 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 text-[11px] font-bold transition-all">
+                  📷 Ambil Kamera
+                </button>
+                <label for="kioskAbsentPhotoInput" class="cursor-pointer px-2.5 py-1.5 rounded-lg bg-slate-700/70 hover:bg-slate-700 text-slate-200 border border-slate-600 text-[11px] font-bold transition-all">
+                  🖼️ Upload Foto
+                </label>
+                <input type="file" id="kioskAbsentPhotoInput" accept="image/*" class="hidden" onchange="App.handleKioskAbsentPhotoUpload(event)" />
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="space-y-1.5">
@@ -319,6 +339,27 @@
         <div class="space-y-1.5">
           <label for="kioskAbsentNote" class="block text-xs font-bold text-slate-300">Keterangan / Catatan (Opsional)</label>
           <input type="text" id="kioskAbsentNote" placeholder="Contoh: Surat dokter, Dinas ke UP2D, dll." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 focus:border-indigo-400 focus:outline-none text-white text-xs sm:text-sm placeholder-slate-500" />
+        </div>
+
+        <!-- Upload Surat -->
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-300">Upload Surat / Dokumen (Opsional)</label>
+          <label for="kioskAbsentLetterInput" class="flex items-center justify-center gap-2 w-full px-3.5 py-3 rounded-xl border border-dashed border-slate-600 hover:border-indigo-400 bg-slate-800/50 hover:bg-slate-800 text-xs font-bold text-slate-300 cursor-pointer transition-all">
+            <span>📎</span>
+            <span>Pilih File Surat (JPG, PNG, PDF • Maks 2 MB)</span>
+          </label>
+          <input type="file" id="kioskAbsentLetterInput" accept="image/*,.pdf" class="hidden" onchange="App.handleKioskAbsentLetterUpload(event)" />
+
+          <div id="kioskAbsentLetterPreviewBox" class="hidden p-2.5 rounded-xl bg-slate-800/80 border border-indigo-500/40 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <img id="kioskAbsentLetterImg" src="" alt="Preview Surat" class="hidden w-10 h-10 rounded-lg object-cover border border-slate-600 shrink-0" />
+              <span id="kioskAbsentLetterIcon" class="text-lg shrink-0">📄</span>
+              <span id="kioskAbsentLetterName" class="text-xs font-semibold text-indigo-300 truncate">-</span>
+            </div>
+            <button type="button" onclick="App.clearKioskAbsentLetter()" class="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-[11px] font-bold shrink-0">
+              ✕ Hapus
+            </button>
+          </div>
         </div>
 
         <div class="pt-3 border-t border-slate-800 flex items-center justify-end space-x-2">

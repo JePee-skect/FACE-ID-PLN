@@ -1170,6 +1170,30 @@ const AdminApp = {
     return 'bg-blue-500/20 text-blue-300 border border-blue-500/30';
   },
 
+  viewAttachment(idx) {
+    const rec = this.records[idx];
+    if (!rec || !rec.attachment) {
+      PLNDialog.alert('Lampiran surat tidak ditemukan.', { type: 'warning' });
+      return;
+    }
+    const win = window.open();
+    if (win) {
+      const title = this.escapeHtml(rec.attachmentName || `Surat_${rec.name}_${rec.date}`);
+      const isPdf = rec.attachmentType === 'application/pdf' || rec.attachment.startsWith('data:application/pdf');
+      win.document.write(`<!DOCTYPE html><html><head><title>${title}</title></head><body style="margin:0;background:#0f172a;display:flex;justify-content:center;align-items:center;min-height:100vh;">${
+        isPdf
+          ? `<iframe src="${rec.attachment}" style="width:100%;height:100vh;border:0;"></iframe>`
+          : `<img src="${rec.attachment}" style="max-width:100%;max-height:100vh;object-fit:contain;" />`
+      }</body></html>`);
+      win.document.close();
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = rec.attachment;
+    link.download = rec.attachmentName || `surat-${rec.nip || 'pegawai'}-${rec.date}`;
+    link.click();
+  },
+
   openAbsentModal(preselectedNip = '') {
     const modal = document.getElementById('modalAbsent');
     const select = document.getElementById('absentEmpNip');
@@ -1406,6 +1430,7 @@ const AdminApp = {
               ${this.escapeHtml(rec.status)}
             </span>
             ${rec.note ? `<div class="text-[10px] text-slate-400 mt-0.5 max-w-[180px] truncate" title="${this.escapeHtml(rec.note)}">${this.escapeHtml(rec.note)}</div>` : ''}
+            ${rec.attachment ? `<button type="button" onclick="AdminApp.viewAttachment(${origIdx})" class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 text-[10px] font-bold transition-all">📎 ${this.escapeHtml(rec.attachmentName || 'Lihat Surat')}</button>` : ''}
           </td>
           <td class="py-2.5 px-4 text-xs text-slate-400 font-mono">
             ${confText}

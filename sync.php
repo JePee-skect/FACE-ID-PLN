@@ -76,7 +76,11 @@ function getPublicRecordData($record) {
         return [];
     }
 
+    if (!empty($record['attachment']) || !empty($record['hasAttachment'])) {
+        $record['hasAttachment'] = true;
+    }
     unset($record['snapshot']);
+    unset($record['attachment']);
     return $record;
 }
 
