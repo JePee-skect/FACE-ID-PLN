@@ -27,8 +27,17 @@ const App = {
   // Pengaturan Jam Kerja Fleksibel
   settings: {
     jamMasuk: '07:30',
+    jamMasukJumat: '07:00',
     jamBukaPulang: '16:00',
     lockEarlyOut: true
+  },
+
+  // Mengambil batas jam masuk aktif sesuai hari (Jumat: 07:00, hari lain: 07:30)
+  getEffectiveJamMasuk(d = new Date()) {
+    if (d.getDay() === 5) {
+      return this.settings.jamMasukJumat || '07:00';
+    }
+    return this.settings.jamMasuk || '07:30';
   },
 
   // Helper Tanggal Lokal yang Akurat (Bebas Masalah UTC / Dini Hari)
@@ -322,19 +331,21 @@ const App = {
 
   // Pengaturan Jam Kerja Fleksibel
   loadSettings() {
+    const defaults = {
+      jamMasuk: '07:30',
+      jamMasukJumat: '07:00',
+      jamBukaPulang: '16:00',
+      lockEarlyOut: true
+    };
     const saved = localStorage.getItem('pln_pusharlis_settings');
     if (saved) {
       try {
-        this.settings = Object.assign({
-          jamMasuk: '07:30',
-          jamBukaPulang: '16:00',
-          lockEarlyOut: true
-        }, JSON.parse(saved));
+        this.settings = Object.assign(defaults, JSON.parse(saved));
       } catch (e) {
-        this.settings = { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true };
+        this.settings = defaults;
       }
     } else {
-      this.settings = { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true };
+      this.settings = defaults;
     }
   },
 
@@ -345,10 +356,19 @@ const App = {
   updateWorkHoursUI() {
     const inEl = document.getElementById('kioskJamMasukInfo');
     const outEl = document.getElementById('kioskJamPulangInfo');
-    const masuk = this.settings.jamMasuk || '07:30';
+    const now = new Date();
+    const isFriday = now.getDay() === 5;
+    const masukNormal = this.settings.jamMasuk || '07:30';
+    const masukJumat = this.settings.jamMasukJumat || '07:00';
     const pulang = this.settings.jamBukaPulang || '16:00';
 
-    if (inEl) inEl.innerHTML = `• <strong>Jam Masuk (IN):</strong> Batas ${this.escapeHtml(masuk)} WIB (Selebihnya Terlambat)`;
+    if (inEl) {
+      if (isFriday) {
+        inEl.innerHTML = `• <strong>Jam Masuk (IN):</strong> Batas ${this.escapeHtml(masukJumat)} WIB <span class="text-pln-cyan font-semibold">(Khusus Jumat)</span> • Normal ${this.escapeHtml(masukNormal)} WIB`;
+      } else {
+        inEl.innerHTML = `• <strong>Jam Masuk (IN):</strong> Batas ${this.escapeHtml(masukNormal)} WIB (Khusus Jumat: ${this.escapeHtml(masukJumat)} WIB)`;
+      }
+    }
     if (outEl) outEl.innerHTML = `• <strong>Jam Pulang (OUT):</strong> Dibuka Pukul ${this.escapeHtml(pulang)} WIB`;
   },
 
@@ -398,8 +418,13 @@ const App = {
   initClock() {
     const elTime = document.getElementById('digitalClock');
     const elDate = document.getElementById('digitalDate');
+    let lastDay = new Date().getDay();
     const update = () => {
       const now = new Date();
+      if (now.getDay() !== lastDay) {
+        lastDay = now.getDay();
+        this.updateWorkHoursUI();
+      }
       if (elTime) elTime.textContent = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' WIB';
       if (elDate) elDate.textContent = now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     };
@@ -800,7 +825,7 @@ const App = {
     const dateStr = this.getTodayString(now);
 
     const currentMinutes = now.getHours() * 60 + now.getMinutes();
-    const [inH, inM] = (this.settings.jamMasuk || '07:30').split(':').map(Number);
+    const [inH, inM] = this.getEffectiveJamMasuk(now).split(':').map(Number);
     const inLimitMinutes = inH * 60 + inM;
     const [outH, outM] = (this.settings.jamBukaPulang || '16:00').split(':').map(Number);
     const outLimitMinutes = outH * 60 + outM;

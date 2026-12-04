@@ -50,6 +50,7 @@ function loadDatabase($filePath) {
         'records'   => [],
         'settings'  => [
             'jamMasuk' => '07:30',
+            'jamMasukJumat' => '07:00',
             'jamBukaPulang' => '16:00',
             'lockEarlyOut' => true
         ],
@@ -117,6 +118,7 @@ function applyDatabasePayload(&$existing, $payload) {
     if (!isset($existing['settings']) || !is_array($existing['settings'])) {
         $existing['settings'] = [
             'jamMasuk' => '07:30',
+            'jamMasukJumat' => '07:00',
             'jamBukaPulang' => '16:00',
             'lockEarlyOut' => true
         ];
@@ -237,6 +239,7 @@ function updateDatabase($filePath, $payload) {
             'records' => [],
             'settings' => [
                 'jamMasuk' => '07:30',
+                'jamMasukJumat' => '07:00',
                 'jamBukaPulang' => '16:00',
                 'lockEarlyOut' => true
             ]
@@ -273,6 +276,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         'records'      => $showPrivateData ? $records : array_map('getPublicRecordData', $records),
         'settings'     => isset($data['settings']) ? $data['settings'] : [
             'jamMasuk' => '07:30',
+            'jamMasukJumat' => '07:00',
             'jamBukaPulang' => '16:00',
             'lockEarlyOut' => true
         ],

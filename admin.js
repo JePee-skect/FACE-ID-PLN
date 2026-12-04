@@ -10,6 +10,7 @@ const AdminApp = {
   records: [],
   settings: {
     jamMasuk: '07:30',
+    jamMasukJumat: '07:00',
     jamBukaPulang: '16:00',
     lockEarlyOut: true
   },
@@ -209,19 +210,21 @@ const AdminApp = {
       }
     }
 
+    const defaultSettings = {
+      jamMasuk: '07:30',
+      jamMasukJumat: '07:00',
+      jamBukaPulang: '16:00',
+      lockEarlyOut: true
+    };
     const savedSettings = localStorage.getItem('pln_pusharlis_settings');
     if (savedSettings) {
       try {
-        this.settings = Object.assign({
-          jamMasuk: '07:30',
-          jamBukaPulang: '16:00',
-          lockEarlyOut: true
-        }, JSON.parse(savedSettings));
+        this.settings = Object.assign(defaultSettings, JSON.parse(savedSettings));
       } catch (e) {
-        this.settings = { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true };
+        this.settings = defaultSettings;
       }
     } else {
-      this.settings = { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true };
+      this.settings = defaultSettings;
     }
   },
 
@@ -536,10 +539,12 @@ const AdminApp = {
   // ── PENGATURAN JAM KERJA FLEKSIBEL ──
   renderSettingsForm() {
     const inEl = document.getElementById('settingJamMasuk');
+    const inJumatEl = document.getElementById('settingJamMasukJumat');
     const outEl = document.getElementById('settingJamBukaPulang');
     const lockEl = document.getElementById('settingLockEarlyOut');
 
     if (inEl) inEl.value = this.settings.jamMasuk || '07:30';
+    if (inJumatEl) inJumatEl.value = this.settings.jamMasukJumat || '07:00';
     if (outEl) outEl.value = this.settings.jamBukaPulang || '16:00';
     if (lockEl) lockEl.checked = this.settings.lockEarlyOut !== false;
 
@@ -548,18 +553,23 @@ const AdminApp = {
 
   updateSettingsPreview() {
     const masuk = this.settings.jamMasuk || '07:30';
+    const masukJumat = this.settings.jamMasukJumat || '07:00';
     const pulang = this.settings.jamBukaPulang || '16:00';
 
     const pInBadge = document.getElementById('previewJamMasukBadge');
     const pIn1 = document.getElementById('previewJamMasukText');
     const pIn2 = document.getElementById('previewJamMasukText2');
+    const pInJumat1 = document.getElementById('previewJamMasukJumatText');
+    const pInJumat2 = document.getElementById('previewJamMasukJumatText2');
     const pOutBadge = document.getElementById('previewJamPulangBadge');
     const pOut1 = document.getElementById('previewJamPulangText');
     const pOut2 = document.getElementById('previewJamPulangText2');
 
-    if (pInBadge) pInBadge.textContent = `${masuk} WIB`;
+    if (pInBadge) pInBadge.textContent = `${masuk} / Jumat ${masukJumat} WIB`;
     if (pIn1) pIn1.textContent = masuk;
     if (pIn2) pIn2.textContent = masuk;
+    if (pInJumat1) pInJumat1.textContent = masukJumat;
+    if (pInJumat2) pInJumat2.textContent = masukJumat;
 
     if (pOutBadge) pOutBadge.textContent = `${pulang} WIB`;
     if (pOut1) pOut1.textContent = pulang;
@@ -569,20 +579,23 @@ const AdminApp = {
   saveSettingsForm(e) {
     if (e && e.preventDefault) e.preventDefault();
     const inEl = document.getElementById('settingJamMasuk');
+    const inJumatEl = document.getElementById('settingJamMasukJumat');
     const outEl = document.getElementById('settingJamBukaPulang');
     const lockEl = document.getElementById('settingLockEarlyOut');
 
     const jamMasuk = inEl ? inEl.value : '07:30';
+    const jamMasukJumat = inJumatEl ? inJumatEl.value : '07:00';
     const jamBukaPulang = outEl ? outEl.value : '16:00';
     const lockEarlyOut = lockEl ? lockEl.checked : true;
 
-    if (!jamMasuk || !jamBukaPulang) {
-      PLNDialog.alert('Mohon masukkan jam masuk dan jam buka pulang dengan format jam yang benar.', { type: 'warning' });
+    if (!jamMasuk || !jamMasukJumat || !jamBukaPulang) {
+      PLNDialog.alert('Mohon masukkan jam masuk normal, jam masuk Jumat, dan jam buka pulang dengan format jam yang benar.', { type: 'warning' });
       return;
     }
 
     this.settings = {
       jamMasuk,
+      jamMasukJumat,
       jamBukaPulang,
       lockEarlyOut
     };
@@ -591,7 +604,7 @@ const AdminApp = {
 
     const alertEl = document.getElementById('settingSaveAlert');
     const alertText = document.getElementById('settingSaveAlertText');
-    if (alertText) alertText.textContent = `Pengaturan jam kerja disimpan: Masuk batas ${jamMasuk} WIB, Pulang buka ${jamBukaPulang} WIB!`;
+    if (alertText) alertText.textContent = `Pengaturan jam kerja disimpan: Masuk normal ${jamMasuk} WIB, khusus Jumat ${jamMasukJumat} WIB, Pulang buka ${jamBukaPulang} WIB!`;
     if (alertEl) {
       alertEl.classList.remove('hidden');
       setTimeout(() => {
@@ -601,11 +614,12 @@ const AdminApp = {
   },
 
   async resetSettingsDefault() {
-    if (!(await PLNDialog.confirm('Kembalikan ketentuan jam kerja ke standar PLN (Batas Masuk 07:30 WIB, Buka Pulang 16:00 WIB)?', { title: 'Reset Jam Kerja' }))) {
+    if (!(await PLNDialog.confirm('Kembalikan ketentuan jam kerja ke standar PLN (Masuk Normal 07:30 WIB, Khusus Jumat 07:00 WIB, Buka Pulang 16:00 WIB)?', { title: 'Reset Jam Kerja' }))) {
       return;
     }
     this.settings = {
       jamMasuk: '07:30',
+      jamMasukJumat: '07:00',
       jamBukaPulang: '16:00',
       lockEarlyOut: true
     };
@@ -614,7 +628,7 @@ const AdminApp = {
 
     const alertEl = document.getElementById('settingSaveAlert');
     const alertText = document.getElementById('settingSaveAlertText');
-    if (alertText) alertText.textContent = 'Pengaturan berhasil direset ke standar PLN (07:30 & 16:00 WIB)!';
+    if (alertText) alertText.textContent = 'Pengaturan berhasil direset ke standar PLN (07:30, Jumat 07:00 & 16:00 WIB)!';
     if (alertEl) {
       alertEl.classList.remove('hidden');
       setTimeout(() => {

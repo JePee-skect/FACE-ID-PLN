@@ -97,7 +97,7 @@ function mergeEmployeePrivateFields(incoming, existingEmp) {
 function applySyncPayload(current, payload) {
   current.employees = Array.isArray(current.employees) ? current.employees : [];
   current.records = Array.isArray(current.records) ? current.records : [];
-  current.settings = current.settings || { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true };
+  current.settings = current.settings || { jamMasuk: '07:30', jamMasukJumat: '07:00', jamBukaPulang: '16:00', lockEarlyOut: true };
 
   if (payload.action === 'add_record' && payload.record && typeof payload.record === 'object') {
     const key = getRecordKey(payload.record);
@@ -376,7 +376,7 @@ const server = http.createServer((req, res) => {
           success: true,
           employees: showPrivateData ? employees : (Array.isArray(employees) ? employees : []).map(getPublicEmployeeData),
           records: showPrivateData ? records : (Array.isArray(records) ? records : []).map(getPublicRecordData),
-          settings: data.settings || { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true },
+          settings: data.settings || { jamMasuk: '07:30', jamMasukJumat: '07:00', jamBukaPulang: '16:00', lockEarlyOut: true },
           last_updated: data.last_updated || Date.now()
         }));
       } catch (err) {
@@ -399,7 +399,7 @@ const server = http.createServer((req, res) => {
             sendJson(res, 401, { success: false, error: 'Autentikasi admin diperlukan.' });
             return;
           }
-          let current = { employees: [], records: [], settings: { jamMasuk: '07:30', jamBukaPulang: '16:00', lockEarlyOut: true } };
+          let current = { employees: [], records: [], settings: { jamMasuk: '07:30', jamMasukJumat: '07:00', jamBukaPulang: '16:00', lockEarlyOut: true } };
           if (fs.existsSync(dbFilePath)) {
             try { current = JSON.parse(fs.readFileSync(dbFilePath, 'utf-8')); } catch(e) {}
           }
@@ -427,6 +427,7 @@ const server = http.createServer((req, res) => {
       const records = readDataJson('records.json', []);
       const settings = readDataJson('settings.json', {
         jamMasuk: '07:30',
+        jamMasukJumat: '07:00',
         jamBukaPulang: '16:00',
         lockEarlyOut: true
       });
