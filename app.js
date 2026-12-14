@@ -21,9 +21,9 @@ const App = {
   lastMatchRequestAt: 0,
   pendingMatch: null,
   geofence: {
-    lat: -7.2917,
-    lng: 112.7516,
-    radiusMeters: 600,
+    lat: -7.2887424082680266,
+    lng: 112.74931154685987,
+    radiusMeters: 200,
     name: 'PT PLN (Persero) PUSHARLIS Surabaya'
   },
   currentLocation: null,

@@ -10,9 +10,9 @@ if (basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) {
     exit;
 }
 
-define('PLN_GEOFENCE_LAT', -7.2917);
-define('PLN_GEOFENCE_LNG', 112.7516);
-define('PLN_GEOFENCE_RADIUS_M', 600);
+define('PLN_GEOFENCE_LAT', -7.2887424082680266);
+define('PLN_GEOFENCE_LNG', 112.74931154685987);
+define('PLN_GEOFENCE_RADIUS_M', 200);
 define('PLN_GEOFENCE_NAME', 'PT PLN (Persero) PUSHARLIS Surabaya');
 
 function calculateDistanceMeters($lat1, $lng1, $lat2, $lng2) {

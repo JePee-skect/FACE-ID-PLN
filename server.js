@@ -15,9 +15,9 @@ const ADMIN_SESSION_DURATION = 8 * 60 * 60 * 1000;
 const adminSessions = new Map();
 
 const PLN_GEOFENCE = {
-  lat: -7.2917,
-  lng: 112.7516,
-  radiusMeters: 600,
+  lat: -7.2887424082680266,
+  lng: 112.74931154685987,
+  radiusMeters: 200,
   name: 'PT PLN (Persero) PUSHARLIS Surabaya'
 };
 
