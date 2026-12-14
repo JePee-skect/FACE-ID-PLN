@@ -731,7 +731,7 @@ const AdminApp = {
     if (!tbody) return;
 
     if (this.employees.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-slate-400 text-xs font-semibold">Belum ada pegawai yang terdaftar. Klik "+ Daftar Pegawai & Rekam Wajah Baru" di atas.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="text-center py-8 text-slate-400 text-xs font-semibold">Belum ada pegawai yang terdaftar. Klik "+ Daftar Pegawai & Rekam Wajah Baru" di atas.</td></tr>`;
       return;
     }
 
@@ -780,7 +780,7 @@ const AdminApp = {
     }
 
     if (filtered.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-slate-400 text-xs font-semibold">Tidak ditemukan pegawai dengan filter "${this.escapeHtml(this.empFilterToday)}" / pencarian "${this.escapeHtml(query)}".</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="text-center py-8 text-slate-400 text-xs font-semibold">Tidak ditemukan pegawai dengan filter "${this.escapeHtml(this.empFilterToday)}" / pencarian "${this.escapeHtml(query)}".</td></tr>`;
       return;
     }
 
@@ -801,7 +801,7 @@ const AdminApp = {
       }
     };
 
-    tbody.innerHTML = filtered.map(({ emp, todayIn, todayOut, todayAbsent }) => {
+    tbody.innerHTML = filtered.map(({ emp, todayIn, todayOut, todayAbsent }, index) => {
       const hasNeuralBio = emp.descVersion >= 5 && emp.faceDescriptor && emp.faceDescriptor.length === 128;
       const hasLegacyBio = emp.faceDescriptor && emp.faceDescriptor.length === 128;
 
@@ -858,6 +858,9 @@ const AdminApp = {
 
       return `
         <tr class="hover:bg-slate-800/40 transition-colors">
+          <td class="py-3 px-4 text-center font-mono text-xs font-bold text-slate-400">
+            ${index + 1}
+          </td>
           <td class="py-3 px-4">
             ${avatarHtml}
           </td>
