@@ -18,6 +18,7 @@ const PLN_GEOFENCE = {
   lat: -7.2887424082680266,
   lng: 112.74931154685987,
   radiusMeters: 200,
+  maxAccuracyMeters: 500,
   name: 'PT PLN (Persero) PUSHARLIS Surabaya'
 };
 
@@ -60,6 +61,18 @@ function validateGeofenceLocation(location, settings = {}) {
       maxRadiusMeters: Math.round(maxRadius),
       error: 'Koordinat GPS tidak valid.'
     };
+  }
+
+  if (location.accuracy !== undefined && location.accuracy !== null) {
+    if (typeof location.accuracy !== 'number' || !Number.isFinite(location.accuracy) || location.accuracy < 0 || location.accuracy > PLN_GEOFENCE.maxAccuracyMeters) {
+      const acc = typeof location.accuracy === 'number' && Number.isFinite(location.accuracy) ? Math.round(location.accuracy) : 0;
+      return {
+        allowed: false,
+        code: 'GPS_ACCURACY_TOO_LOW',
+        maxRadiusMeters: Math.round(maxRadius),
+        error: `Akurasi GPS terlalu rendah (${acc} m, maks ${PLN_GEOFENCE.maxAccuracyMeters} m). Aktifkan GPS presisi tinggi.`
+      };
+    }
   }
 
   const distance = calculateDistanceMeters(lat, lng, targetLat, targetLng);

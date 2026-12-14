@@ -13,6 +13,7 @@ if (basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) {
 define('PLN_GEOFENCE_LAT', -7.2887424082680266);
 define('PLN_GEOFENCE_LNG', 112.74931154685987);
 define('PLN_GEOFENCE_RADIUS_M', 200);
+define('PLN_GEOFENCE_MAX_ACCURACY_M', 500);
 define('PLN_GEOFENCE_NAME', 'PT PLN (Persero) PUSHARLIS Surabaya');
 
 function calculateDistanceMeters($lat1, $lng1, $lat2, $lng2) {
@@ -55,6 +56,18 @@ function validateGeofenceLocation($location, $settings = []) {
             'maxRadiusMeters' => (int)round($maxRadius),
             'error' => 'Koordinat GPS tidak valid.'
         ];
+    }
+
+    if (isset($location['accuracy'])) {
+        if (!is_numeric($location['accuracy']) || (float)$location['accuracy'] < 0 || (float)$location['accuracy'] > PLN_GEOFENCE_MAX_ACCURACY_M) {
+            $acc = is_numeric($location['accuracy']) ? (int)round((float)$location['accuracy']) : 0;
+            return [
+                'allowed' => false,
+                'code' => 'GPS_ACCURACY_TOO_LOW',
+                'maxRadiusMeters' => (int)round($maxRadius),
+                'error' => "Akurasi GPS terlalu rendah ({$acc} m, maks " . PLN_GEOFENCE_MAX_ACCURACY_M . ' m). Aktifkan GPS presisi tinggi.'
+            ];
+        }
     }
 
     $distance = calculateDistanceMeters($lat, $lng, $targetLat, $targetLng);

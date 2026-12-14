@@ -224,7 +224,8 @@
       'Jam Presensi',
       'Tipe Presensi',
       'Status Kehadiran',
-      'Akurasi'
+      'Akurasi',
+      'Jarak GPS (m)'
     ];
     const colCount = headers.length;
     const printTime = new Date().toLocaleString('id-ID', {
@@ -248,7 +249,7 @@
     ];
 
     const styleMap = {};
-    const colsLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+    const colsLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
 
     // Styling kop & info banner
     for (let c = 0; c < colCount; c++) {
@@ -275,7 +276,8 @@
         isAbsentMode ? '-' : formatTimeDisplay(r.time),
         formatModeDisplay(r.mode),
         statusText,
-        isAbsentMode ? '-' : formatConfidenceDisplay(r.confidence)
+        isAbsentMode ? '-' : formatConfidenceDisplay(r.confidence),
+        typeof r.distanceMeters === 'number' ? `${r.distanceMeters} m` : '-'
       ]);
 
       // Kolom rata kiri: C (Nama), D (Unit) | Kolom lain rata tengah
@@ -343,7 +345,7 @@
       }))
     ];
 
-    ws['!autofilter'] = { ref: `A5:I${5 + records.length}` };
+    ws['!autofilter'] = { ref: `A5:J${5 + records.length}` };
 
     const colWidths = computeAutoColWidths(rows.slice(4, 6 + records.length), 8, 36, 0);
     colWidths[0] = { wch: 6 };   // No
@@ -355,6 +357,7 @@
     colWidths[6] = { wch: 16 };  // Tipe Presensi
     colWidths[7] = { wch: 18 };  // Status Kehadiran
     colWidths[8] = { wch: 11 };  // Akurasi
+    colWidths[9] = { wch: 14 };  // Jarak GPS (m)
     ws['!cols'] = colWidths;
 
     const rowHeights = [

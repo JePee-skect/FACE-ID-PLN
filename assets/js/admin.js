@@ -377,6 +377,9 @@ const AdminApp = {
         this.renderStats();
         this.renderEmployeesTable();
         this.renderRecordsTable();
+        if (this.activeTab === 'monthly') {
+          this.renderMonthlyRecap();
+        }
         if (employeesChanged) {
           this.refreshDescriptorsFromPhotos();
         }
@@ -516,7 +519,8 @@ const AdminApp = {
     const tabs = {
       employees: { sec: document.getElementById('tabEmployees'), btn: document.getElementById('tabBtnEmployees') },
       records: { sec: document.getElementById('tabRecords'), btn: document.getElementById('tabBtnRecords') },
-      settings: { sec: document.getElementById('tabSettings'), btn: document.getElementById('tabBtnSettings') }
+      settings: { sec: document.getElementById('tabSettings'), btn: document.getElementById('tabBtnSettings') },
+      monthly: { sec: document.getElementById('tabMonthly'), btn: document.getElementById('tabBtnMonthly') }
     };
 
     for (const key of Object.keys(tabs)) {
@@ -524,16 +528,71 @@ const AdminApp = {
       if (!item.sec || !item.btn) continue;
       if (key === tab) {
         item.sec.classList.remove('hidden');
-        item.btn.className = 'py-3 px-5 font-black text-sm border-b-2 border-pln-cyan text-pln-cyan flex items-center space-x-2 transition-all';
+        item.btn.className = 'shrink-0 whitespace-nowrap py-3 px-3 sm:px-5 font-black text-xs sm:text-sm border-b-2 border-pln-cyan text-pln-cyan flex items-center space-x-2 transition-all';
       } else {
         item.sec.classList.add('hidden');
-        item.btn.className = 'py-3 px-5 font-bold text-sm border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 transition-all';
+        item.btn.className = 'shrink-0 whitespace-nowrap py-3 px-3 sm:px-5 font-bold text-xs sm:text-sm border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 transition-all';
       }
     }
 
     if (tab === 'settings') {
       this.renderSettingsForm();
+    } else if (tab === 'monthly') {
+      this.renderMonthlyRecap();
     }
+  },
+
+  renderMonthlyRecap() {
+    const tbody = document.getElementById('adminMonthlyTable');
+    const monthInput = document.getElementById('monthlyRecapMonth');
+    if (!tbody) return;
+
+    const now = new Date();
+    const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const selectedMonth = (monthInput && monthInput.value) || defaultMonth;
+    if (monthInput && !monthInput.value) {
+      monthInput.value = selectedMonth;
+    }
+
+    if (this.employees.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="9" class="text-center py-8 text-slate-400 text-xs font-semibold">Belum ada pegawai terdaftar.</td></tr>';
+      return;
+    }
+
+    const monthRecords = this.records.filter((r) => String(r.date || '').startsWith(selectedMonth));
+    const uniqueWorkDays = new Set(monthRecords.map((r) => r.date)).size || 1;
+
+    tbody.innerHTML = this.employees.map((emp, index) => {
+      const empRecs = monthRecords.filter((r) => this.isRecordForEmployee(r, emp));
+      const inRecs = empRecs.filter((r) => r.mode === 'IN');
+      const outRecs = empRecs.filter((r) => r.mode === 'OUT');
+      const absentRecs = empRecs.filter((r) => r.mode === 'ABSENT');
+      const onTimeCount = inRecs.filter((r) => r.status === 'Tepat Waktu').length;
+      const lateCount = inRecs.filter((r) => r.status === 'Terlambat').length;
+      const totalIn = inRecs.length;
+      const attendancePct = Math.min(100, Math.round((totalIn / uniqueWorkDays) * 100));
+      const pctCls = attendancePct >= 80
+        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+        : (attendancePct >= 50 ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-rose-500/15 text-rose-300 border-rose-500/30');
+
+      return `
+        <tr class="hover:bg-slate-800/40 transition-colors">
+          <td class="py-3 px-4 text-center font-mono text-xs font-bold text-slate-400">${index + 1}</td>
+          <td class="py-3 px-4 font-bold text-white text-sm">${this.escapeHtml(emp.name)}</td>
+          <td class="py-3 px-4 font-mono text-xs text-slate-300">${this.escapeHtml(emp.nip)}</td>
+          <td class="py-3 px-4 text-center font-mono text-xs font-bold text-emerald-400">${onTimeCount}</td>
+          <td class="py-3 px-4 text-center font-mono text-xs font-bold text-rose-400">${lateCount}</td>
+          <td class="py-3 px-4 text-center font-mono text-xs font-bold text-cyan-300">${totalIn}</td>
+          <td class="py-3 px-4 text-center font-mono text-xs font-bold text-indigo-300">${absentRecs.length}</td>
+          <td class="py-3 px-4 text-center font-mono text-xs font-bold text-amber-300">${outRecs.length}</td>
+          <td class="py-3 px-4 text-center">
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-mono font-bold border ${pctCls}">
+              ${attendancePct}% (${totalIn}/${uniqueWorkDays} hari)
+            </span>
+          </td>
+        </tr>
+      `;
+    }).join('');
   },
 
   // ── PENGATURAN JAM KERJA FLEKSIBEL ──
@@ -542,13 +601,39 @@ const AdminApp = {
     const inJumatEl = document.getElementById('settingJamMasukJumat');
     const outEl = document.getElementById('settingJamBukaPulang');
     const lockEl = document.getElementById('settingLockEarlyOut');
+    const latEl = document.getElementById('settingGeofenceLat');
+    const lngEl = document.getElementById('settingGeofenceLng');
+    const radEl = document.getElementById('settingGeofenceRadius');
 
     if (inEl) inEl.value = this.settings.jamMasuk || '07:30';
     if (inJumatEl) inJumatEl.value = this.settings.jamMasukJumat || '07:00';
     if (outEl) outEl.value = this.settings.jamBukaPulang || '16:00';
     if (lockEl) lockEl.checked = this.settings.lockEarlyOut !== false;
+    if (latEl) latEl.value = typeof this.settings.geofenceLat === 'number' ? this.settings.geofenceLat : -7.2887424082680266;
+    if (lngEl) lngEl.value = typeof this.settings.geofenceLng === 'number' ? this.settings.geofenceLng : 112.74931154685987;
+    if (radEl) radEl.value = typeof this.settings.geofenceRadiusMeters === 'number' ? this.settings.geofenceRadiusMeters : 200;
 
     this.updateSettingsPreview();
+  },
+
+  useCurrentGpsForGeofence() {
+    if (!navigator.geolocation) {
+      PLNDialog.alert('Browser ini tidak mendukung GPS / Geolocation.', { type: 'warning' });
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const latEl = document.getElementById('settingGeofenceLat');
+        const lngEl = document.getElementById('settingGeofenceLng');
+        if (latEl) latEl.value = pos.coords.latitude;
+        if (lngEl) lngEl.value = pos.coords.longitude;
+        PLNDialog.alert(`Koordinat GPS berhasil diambil (${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}, akurasi ±${Math.round(pos.coords.accuracy || 0)} m). Klik "Simpan Pengaturan" untuk menerapkan.`, { title: 'Lokasi GPS Diambil', type: 'success' });
+      },
+      () => {
+        PLNDialog.alert('Gagal membaca lokasi GPS. Pastikan izin lokasi browser diaktifkan.', { type: 'warning' });
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
   },
 
   updateSettingsPreview() {
@@ -582,14 +667,30 @@ const AdminApp = {
     const inJumatEl = document.getElementById('settingJamMasukJumat');
     const outEl = document.getElementById('settingJamBukaPulang');
     const lockEl = document.getElementById('settingLockEarlyOut');
+    const latEl = document.getElementById('settingGeofenceLat');
+    const lngEl = document.getElementById('settingGeofenceLng');
+    const radEl = document.getElementById('settingGeofenceRadius');
 
     const jamMasuk = inEl ? inEl.value : '07:30';
     const jamMasukJumat = inJumatEl ? inJumatEl.value : '07:00';
     const jamBukaPulang = outEl ? outEl.value : '16:00';
     const lockEarlyOut = lockEl ? lockEl.checked : true;
+    const geofenceLat = latEl ? Number(latEl.value) : -7.2887424082680266;
+    const geofenceLng = lngEl ? Number(lngEl.value) : 112.74931154685987;
+    const geofenceRadiusMeters = radEl ? Number(radEl.value) : 200;
 
     if (!jamMasuk || !jamMasukJumat || !jamBukaPulang) {
       PLNDialog.alert('Mohon masukkan jam masuk normal, jam masuk Jumat, dan jam buka pulang dengan format jam yang benar.', { type: 'warning' });
+      return;
+    }
+
+    if (!Number.isFinite(geofenceLat) || !Number.isFinite(geofenceLng) || geofenceLat < -90 || geofenceLat > 90 || geofenceLng < -180 || geofenceLng > 180) {
+      PLNDialog.alert('Koordinat Latitude / Longitude kantor tidak valid.', { type: 'warning' });
+      return;
+    }
+
+    if (!Number.isFinite(geofenceRadiusMeters) || geofenceRadiusMeters < 50 || geofenceRadiusMeters > 2000) {
+      PLNDialog.alert('Radius geofence harus antara 50 sampai 2000 meter.', { type: 'warning' });
       return;
     }
 
@@ -597,7 +698,10 @@ const AdminApp = {
       jamMasuk,
       jamMasukJumat,
       jamBukaPulang,
-      lockEarlyOut
+      lockEarlyOut,
+      geofenceLat,
+      geofenceLng,
+      geofenceRadiusMeters: Math.round(geofenceRadiusMeters)
     };
     this.saveSettings();
     this.updateSettingsPreview();
@@ -621,7 +725,10 @@ const AdminApp = {
       jamMasuk: '07:30',
       jamMasukJumat: '07:00',
       jamBukaPulang: '16:00',
-      lockEarlyOut: true
+      lockEarlyOut: true,
+      geofenceLat: -7.2887424082680266,
+      geofenceLng: 112.74931154685987,
+      geofenceRadiusMeters: 200
     };
     this.saveSettings();
     this.renderSettingsForm();
@@ -1433,6 +1540,7 @@ const AdminApp = {
               ${this.escapeHtml(rec.status)}
             </span>
             ${rec.note ? `<div class="text-[10px] text-slate-400 mt-0.5 max-w-[180px] truncate" title="${this.escapeHtml(rec.note)}">${this.escapeHtml(rec.note)}</div>` : ''}
+            ${typeof rec.distanceMeters === 'number' ? `<div class="text-[10px] text-cyan-300 font-mono mt-0.5">📍 ${this.escapeHtml(rec.distanceMeters)} m dari kantor</div>` : ''}
             ${rec.attachment ? `<button type="button" onclick="AdminApp.viewAttachment(${origIdx})" class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 text-[10px] font-bold transition-all">📎 ${this.escapeHtml(rec.attachmentName || 'Lihat Surat')}</button>` : ''}
           </td>
           <td class="py-2.5 px-4 text-xs text-slate-400 font-mono">

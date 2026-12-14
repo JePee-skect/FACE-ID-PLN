@@ -213,6 +213,13 @@ const App = {
         error: 'Sinyal GPS kedaluwarsa. Menunggu pembaruan lokasi GPS...'
       };
     }
+    if (typeof this.currentLocation.accuracy === 'number' && this.currentLocation.accuracy > 500) {
+      return {
+        allowed: false,
+        code: 'GPS_ACCURACY_TOO_LOW',
+        error: `Akurasi GPS terlalu rendah (${Math.round(this.currentLocation.accuracy)} m, maks 500 m). Aktifkan GPS presisi tinggi.`
+      };
+    }
     const distance = Math.round(
       this.getDistanceMeters(this.currentLocation.lat, this.currentLocation.lng, cfg.lat, cfg.lng)
     );
@@ -1098,6 +1105,14 @@ const App = {
       date: dateStr,
       status,
       confidence,
+      distanceMeters: typeof geoCheck.distanceMeters === 'number' ? geoCheck.distanceMeters : null,
+      location: this.currentLocation
+        ? {
+            lat: this.currentLocation.lat,
+            lng: this.currentLocation.lng,
+            accuracy: this.currentLocation.accuracy
+          }
+        : null,
       snapshot: snapshot || emp.photo
     };
 
@@ -1719,6 +1734,7 @@ const App = {
               ${this.escapeHtml(r.status)}
             </span>
             ${(r.attachment || r.hasAttachment) ? `<div class="text-[10px] text-indigo-600 font-semibold mt-0.5">📎 ${this.escapeHtml(r.attachmentName || 'Surat terlampir')}</div>` : ''}
+            ${typeof r.distanceMeters === 'number' ? `<div class="text-[10px] text-slate-400 font-mono mt-0.5">📍 ${this.escapeHtml(r.distanceMeters)} m</div>` : ''}
           </td>
           <td class="py-3 px-3 text-[10px] text-teal-700 font-bold">
             ${this.escapeHtml(r.confidence)}%
