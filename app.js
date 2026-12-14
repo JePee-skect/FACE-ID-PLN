@@ -23,7 +23,7 @@ const App = {
   geofence: {
     lat: -7.2917,
     lng: 112.7516,
-    radiusMeters: 200,
+    radiusMeters: 600,
     name: 'PT PLN (Persero) PUSHARLIS Surabaya'
   },
   currentLocation: null,
