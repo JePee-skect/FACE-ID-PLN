@@ -33,10 +33,6 @@ function calculateDistanceMeters(lat1, lng1, lat2, lng2) {
 }
 
 function validateGeofenceLocation(location, settings = {}) {
-  if (settings && settings.geofenceEnabled === false) {
-    return { allowed: true };
-  }
-
   const targetLat = (settings && typeof settings.geofenceLat === 'number' && Number.isFinite(settings.geofenceLat))
     ? settings.geofenceLat
     : PLN_GEOFENCE.lat;
@@ -57,7 +53,7 @@ function validateGeofenceLocation(location, settings = {}) {
   }
 
   const { lat, lng } = location;
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
     return {
       allowed: false,
       code: 'LOCATION_INVALID',
@@ -276,7 +272,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (reqPath === '/auth.php') {
+  if (reqPath === '/auth.php' || reqPath === '/api/auth.php') {
     if (req.method === 'GET') {
       sendJson(res, 200, { success: true, authenticated: isAdminSession(req) });
       return;
@@ -341,7 +337,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (reqPath === '/match.php') {
+  if (reqPath === '/match.php' || reqPath === '/api/match.php') {
     if (req.method !== 'POST') {
       sendJson(res, 405, { success: false, error: 'Metode tidak didukung' });
       return;
@@ -444,7 +440,7 @@ const server = http.createServer((req, res) => {
   }
 
   // ── SINKRONISASI DATABASE ENGINE (sync.php & api.php & /api/) ──
-  if (reqPath === '/sync.php' || reqPath === '/api.php') {
+  if (reqPath === '/sync.php' || reqPath === '/api.php' || reqPath === '/api/sync.php' || reqPath === '/api/api.php') {
     const dbFilePath = getLiveDbPath();
     if (req.method === 'GET') {
       try {
@@ -589,7 +585,24 @@ const server = http.createServer((req, res) => {
       req.on('data', chunk => { body += chunk; });
       req.on('end', () => {
         try {
-          const newRec = JSON.parse(body);
+          const payload = JSON.parse(body);
+          const newRec = payload && payload.record && typeof payload.record === 'object' ? payload.record : payload;
+          const recordMode = (newRec && newRec.mode) || 'IN';
+          if (recordMode !== 'ABSENT') {
+            const settings = readDataJson('settings.json', {});
+            const loc = (payload && payload.location) || (newRec && newRec.location) || null;
+            const geo = validateGeofenceLocation(loc, settings);
+            if (!geo.allowed) {
+              sendJson(res, 403, {
+                success: false,
+                code: geo.code || 'OUT_OF_RANGE',
+                distanceMeters: geo.distanceMeters ?? null,
+                maxRadiusMeters: geo.maxRadiusMeters ?? null,
+                error: geo.error || 'Di luar jangkauan lokasi absensi.'
+              });
+              return;
+            }
+          }
           const records = readDataJson('records.json', []);
           records.unshift(newRec);
           writeDataJson('records.json', records);

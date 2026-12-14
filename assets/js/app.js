@@ -188,7 +188,6 @@ const App = {
 
   getGeofenceConfig() {
     return {
-      enabled: this.settings.geofenceEnabled !== false,
       lat: typeof this.settings.geofenceLat === 'number' ? this.settings.geofenceLat : this.geofence.lat,
       lng: typeof this.settings.geofenceLng === 'number' ? this.settings.geofenceLng : this.geofence.lng,
       radiusMeters: typeof this.settings.geofenceRadiusMeters === 'number'
@@ -200,12 +199,18 @@ const App = {
 
   checkLocalGeofence() {
     const cfg = this.getGeofenceConfig();
-    if (!cfg.enabled) return { allowed: true, distanceMeters: 0, maxRadiusMeters: cfg.radiusMeters };
     if (!this.currentLocation) {
       return {
         allowed: false,
         code: 'LOCATION_REQUIRED',
         error: this.locationError || `Lokasi GPS belum terbaca. Aktifkan GPS untuk absen di ${cfg.name}.`
+      };
+    }
+    if (Date.now() - (this.currentLocation.updatedAt || 0) > 60000) {
+      return {
+        allowed: false,
+        code: 'LOCATION_STALE',
+        error: 'Sinyal GPS kedaluwarsa. Menunggu pembaruan lokasi GPS...'
       };
     }
     const distance = Math.round(
@@ -228,12 +233,6 @@ const App = {
     if (!el) return;
     const cfg = this.getGeofenceConfig();
     const mapLink = '<a href="https://share.google/Jc1B64VehoVijWTI3" target="_blank" rel="noopener noreferrer" class="text-[11px] underline text-pln-cyan hover:text-cyan-300 shrink-0">Lihat Lokasi</a>';
-
-    if (!cfg.enabled) {
-      el.className = 'mb-3 px-3.5 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-300 text-xs font-semibold flex items-center justify-between gap-2';
-      el.innerHTML = `<span>📍 Pembatasan lokasi dinonaktifkan admin</span>${mapLink}`;
-      return;
-    }
 
     const status = this.checkLocalGeofence();
     if (status.allowed) {
@@ -367,7 +366,16 @@ const App = {
       if (this.currentLocation) {
         payload.location = this.currentLocation;
       }
-      this.syncToServer(payload);
+      this.syncToServer(payload).then((result) => {
+        if (result && result.forbidden) {
+          this.records = this.records.filter((r) => r.id !== newRecord.id);
+          localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records.map((record) => this.getPublicRecordData(record))));
+          this.renderStats();
+          this.renderLogTable();
+          this.closeModal();
+          PLNDialog.alert(result.error || 'Absensi ditolak oleh server karena di luar lokasi kantor.', { title: 'Lokasi Ditolak', type: 'warning' });
+        }
+      });
     }
   },
 
@@ -379,11 +387,11 @@ const App = {
       if (Date.now() - this.lastLocalMutationAt < 2500) return;
 
       const nocache = Date.now() + '_' + Math.floor(Math.random() * 100000);
-      let res = await fetch('sync.php?view=kiosk&t=' + nocache);
-      if (!res.ok) res = await fetch('api.php?view=kiosk&t=' + nocache);
+      let res = await fetch('api/sync.php?view=kiosk&t=' + nocache);
+      if (!res.ok) res = await fetch('api/api.php?view=kiosk&t=' + nocache);
       if (!res.ok) return;
 
-      const data = await this.readJsonResponse(res, 'sync.php');
+      const data = await this.readJsonResponse(res, 'api/sync.php');
       if (Date.now() - this.lastLocalMutationAt < 2500) return;
 
       if (data && data.success) {
@@ -442,21 +450,32 @@ const App = {
   },
 
   async syncToServer(payload) {
-    if (!this.isServedOverHttp()) return;
+    if (!this.isServedOverHttp()) return null;
     try {
-      let res = await fetch('sync.php', {
+      let res = await fetch('api/sync.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
+      if (res.status === 403) {
+        const data = await this.readJsonResponse(res, 'api/sync.php').catch(() => null);
+        return { forbidden: true, error: data && data.error };
+      }
       if (!res.ok) {
-        await fetch('api.php', {
+        res = await fetch('api/api.php', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
+        if (res.status === 403) {
+          const data = await this.readJsonResponse(res, 'api/api.php').catch(() => null);
+          return { forbidden: true, error: data && data.error };
+        }
       }
-    } catch (e) {}
+      return { ok: res.ok };
+    } catch (e) {
+      return null;
+    }
   },
 
   // Pengaturan Jam Kerja Fleksibel
@@ -888,7 +907,7 @@ const App = {
 
     let result;
     try {
-      const response = await fetch('match.php', {
+      const response = await fetch('api/match.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -897,7 +916,7 @@ const App = {
           location: this.currentLocation
         })
       });
-      result = await this.readJsonResponse(response, 'match.php');
+      result = await this.readJsonResponse(response, 'api/match.php');
       if (response.status === 403 && result && result.error) {
         this.pendingMatch = null;
         if (bracket) bracket.className = 'scanner-corners live-warning';
@@ -991,6 +1010,14 @@ const App = {
 
   // Simpan Absensi (1x IN dan 1x OUT per hari, peringatan modal tepat 1 kali)
   recordAttendance(emp, confidence, video) {
+    const geoCheck = this.checkLocalGeofence();
+    if (!geoCheck.allowed) {
+      const statusEl = document.getElementById('scannerStatusText');
+      if (statusEl) {
+        statusEl.innerHTML = `🚫 <strong class="text-rose-400">Lokasi Ditolak:</strong> ${this.escapeHtml(geoCheck.error)}`;
+      }
+      return;
+    }
     this.scanCooldown = true;
 
     const now = new Date();
@@ -1112,7 +1139,7 @@ const App = {
     if (!modal) return;
 
     const photoEl = document.getElementById('mPhoto');
-    if (photoEl) photoEl.src = rec.snapshot || 'pln-logo.png';
+    if (photoEl) photoEl.src = rec.snapshot || 'assets/img/pln-logo.png';
     document.getElementById('mName').textContent = rec.name;
     const empNo = rec.empNo || this.getEmployeeOrderNumber(rec);
     const empNoEl = document.getElementById('mEmpNo');
@@ -1213,7 +1240,7 @@ const App = {
       this.kioskAbsentPhotoData = autoSnap;
       this.updateKioskAbsentPhotoPreview(autoSnap, 'Foto diambil otomatis dari kamera');
     } else {
-      this.updateKioskAbsentPhotoPreview('pln-logo.png', 'Pilih pegawai atau ambil/upload foto wajah');
+      this.updateKioskAbsentPhotoPreview('assets/img/pln-logo.png', 'Pilih pegawai atau ambil/upload foto wajah');
     }
 
     if (modal) modal.classList.remove('hidden');
@@ -1222,7 +1249,7 @@ const App = {
   updateKioskAbsentPhotoPreview(src, statusText) {
     const img = document.getElementById('kioskAbsentPhotoPreview');
     const statusEl = document.getElementById('kioskAbsentPhotoStatus');
-    if (img) img.src = src || 'pln-logo.png';
+    if (img) img.src = src || 'assets/img/pln-logo.png';
     if (statusEl) statusEl.textContent = statusText || '';
   },
 
@@ -1234,7 +1261,7 @@ const App = {
       this.kioskAbsentPhotoData = emp.photo;
       this.updateKioskAbsentPhotoPreview(emp.photo, `Foto profil: ${emp.name}`);
     } else if (!this.kioskAbsentPhotoData) {
-      this.updateKioskAbsentPhotoPreview('pln-logo.png', 'Belum ada foto wajah diambil');
+      this.updateKioskAbsentPhotoPreview('assets/img/pln-logo.png', 'Belum ada foto wajah diambil');
     }
   },
 
@@ -1546,13 +1573,13 @@ const App = {
     }
 
     try {
-      const res = await fetch('auth.php', {
+      const res = await fetch('api/auth.php', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'login', username: user, password: pass })
       });
-      const data = await this.readJsonResponse(res, 'auth.php');
+      const data = await this.readJsonResponse(res, 'api/auth.php');
       if (!res.ok || !data || data.success !== true) {
         throw new Error((data && data.error) || 'Username atau password salah.');
       }
@@ -1670,7 +1697,7 @@ const App = {
         <tr class="hover:bg-slate-50 transition-colors border-b border-slate-100 last:border-0 text-xs">
           <td class="py-3 px-3">
             <div class="flex items-center space-x-2.5">
-              <img src="${this.escapeHtml(r.snapshot || 'pln-logo.png')}" class="w-9 h-9 shrink-0 rounded-full object-cover object-center border border-slate-200 bg-slate-100" />
+              <img src="${this.escapeHtml(r.snapshot || 'assets/img/pln-logo.png')}" class="w-9 h-9 shrink-0 rounded-full object-cover object-center border border-slate-200 bg-slate-100" />
               <div>
                 <div class="font-bold text-slate-800 leading-tight">${this.escapeHtml(r.name)}</div>
                 <div class="text-[10px] font-mono text-slate-400">${this.escapeHtml(r.nip || 'PLN PUSHARLIS')}</div>

@@ -23,8 +23,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
-$seedFile = __DIR__ . '/face_id_db.json';
-$dbFile = __DIR__ . '/face_id_live.json';
+$rootDir = dirname(__DIR__);
+$seedFile = $rootDir . '/face_id_db.json';
+$dbFile = $rootDir . '/face_id_live.json';
 
 if (!file_exists($dbFile) && file_exists($seedFile)) {
     @copy($seedFile, $dbFile);

@@ -102,8 +102,8 @@ const AdminApp = {
     }
 
     try {
-      const res = await fetch('auth.php', { cache: 'no-store', credentials: 'same-origin' });
-      const data = await this.readJsonResponse(res, 'auth.php');
+      const res = await fetch('api/auth.php', { cache: 'no-store', credentials: 'same-origin' });
+      const data = await this.readJsonResponse(res, 'api/auth.php');
       if (!res.ok || !data || data.success !== true) {
         throw new Error((data && data.error) || `Status ${res.status}`);
       }
@@ -145,13 +145,13 @@ const AdminApp = {
     }
 
     try {
-      const res = await fetch('auth.php', {
+      const res = await fetch('api/auth.php', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'login', username: user, password: pass })
       });
-      const data = await this.readJsonResponse(res, 'auth.php');
+      const data = await this.readJsonResponse(res, 'api/auth.php');
       if (!res.ok || !data || data.success !== true) {
         throw new Error((data && data.error) || 'Username atau password salah.');
       }
@@ -171,13 +171,13 @@ const AdminApp = {
 
   async logout() {
     try {
-      const res = await fetch('auth.php', {
+      const res = await fetch('api/auth.php', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'logout' })
       });
-      const data = await this.readJsonResponse(res, 'auth.php');
+      const data = await this.readJsonResponse(res, 'api/auth.php');
       if (!res.ok || !data || data.success !== true) {
         throw new Error((data && data.error) || 'Logout gagal.');
       }
@@ -324,13 +324,13 @@ const AdminApp = {
     this.isSyncingFromServer = true;
     try {
       const nocache = Date.now() + '_' + Math.floor(Math.random() * 100000);
-      let res = await fetch('sync.php?t=' + nocache, { cache: 'no-store', credentials: 'same-origin' });
+      let res = await fetch('api/sync.php?t=' + nocache, { cache: 'no-store', credentials: 'same-origin' });
       if (!res.ok) {
-        res = await fetch('api.php?t=' + nocache, { cache: 'no-store', credentials: 'same-origin' });
+        res = await fetch('api/api.php?t=' + nocache, { cache: 'no-store', credentials: 'same-origin' });
       }
       if (!res.ok) throw new Error('Status: ' + res.status);
 
-      const data = await this.readJsonResponse(res, 'sync.php');
+      const data = await this.readJsonResponse(res, 'api/sync.php');
       if (silent && Date.now() - this.lastLocalMutationAt < 2500) return;
       if (!data || data.success !== true) {
         throw new Error((data && data.error) || 'Server menolak sinkronisasi.');
@@ -432,7 +432,7 @@ const AdminApp = {
       this.updateSyncBadge(false);
       return null;
     }
-    for (const endpoint of ['sync.php', 'api.php']) {
+    for (const endpoint of ['api/sync.php', 'api/api.php']) {
       try {
         const res = await fetch(endpoint, {
           method: 'POST',
@@ -1406,7 +1406,7 @@ const AdminApp = {
         ? this.getAbsentStatusBadgeClass(rec.status)
         : (isLate ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30');
 
-      const empPhoto = rec.snapshot || this.employees.find((e) => this.isRecordForEmployee(rec, e))?.photo || 'pln-logo.png';
+      const empPhoto = rec.snapshot || this.employees.find((e) => this.isRecordForEmployee(rec, e))?.photo || 'assets/img/pln-logo.png';
       const timeText = isAbsentMode ? '-' : `${this.escapeHtml(rec.time)} WIB`;
       const confText = isAbsentMode || rec.confidence === '-' || rec.confidence == null ? 'Manual' : `${this.escapeHtml(rec.confidence)}%`;
 
@@ -1700,7 +1700,7 @@ const AdminApp = {
         <table class="header-table">
           <tr>
             <td style="width: 75px; text-align: left; vertical-align: middle;">
-              <img src="${new URL('pln-logo.png?v=2', window.location.href).href}" style="width: 55px; height: auto;" alt="Logo PLN" />
+              <img src="${new URL('assets/img/pln-logo.png?v=2', window.location.href).href}" style="width: 55px; height: auto;" alt="Logo PLN" />
             </td>
             <td class="title-text" style="vertical-align: middle;">
               <h1>PT PLN (PERSERO)</h1>

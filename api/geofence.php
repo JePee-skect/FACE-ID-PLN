@@ -26,10 +26,6 @@ function calculateDistanceMeters($lat1, $lng1, $lat2, $lng2) {
 }
 
 function validateGeofenceLocation($location, $settings = []) {
-    if (is_array($settings) && isset($settings['geofenceEnabled']) && $settings['geofenceEnabled'] === false) {
-        return ['allowed' => true];
-    }
-
     $targetLat = (is_array($settings) && isset($settings['geofenceLat']) && is_numeric($settings['geofenceLat']))
         ? (float)$settings['geofenceLat']
         : PLN_GEOFENCE_LAT;
@@ -52,7 +48,7 @@ function validateGeofenceLocation($location, $settings = []) {
 
     $lat = (float)$location['lat'];
     $lng = (float)$location['lng'];
-    if (!is_finite($lat) || !is_finite($lng) || $lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
+    if (!is_finite($lat) || !is_finite($lng) || ($lat === 0.0 && $lng === 0.0) || $lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
         return [
             'allowed' => false,
             'code' => 'LOCATION_INVALID',

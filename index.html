@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PLN PUSHARLIS - Face ID Presensi</title>
-  <link rel="icon" type="image/png" href="pln-logo.png?v=2" />
-  <link rel="shortcut icon" type="image/png" href="pln-logo.png?v=2" />
+  <link rel="icon" type="image/png" href="assets/img/pln-logo.png?v=2" />
+  <link rel="shortcut icon" type="image/png" href="assets/img/pln-logo.png?v=2" />
 
   <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -44,7 +44,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
 
   <!-- Custom Styles -->
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=4" />
 </head>
 <body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col font-sans selection:bg-pln-cyan selection:text-white">
 
@@ -55,7 +55,7 @@
       <!-- Logo & Brand PLN -->
       <div class="flex items-center space-x-3.5 min-w-0 w-full lg:w-auto">
         <div class="h-12 w-auto flex items-center justify-center shrink-0">
-          <img src="pln-logo.png?v=2" alt="Logo PLN" class="h-12 w-auto object-contain drop-shadow" />
+          <img src="assets/img/pln-logo.png?v=2" alt="Logo PLN" class="h-12 w-auto object-contain drop-shadow" />
         </div>
         
         <div class="min-w-0">
@@ -296,7 +296,7 @@
         <div class="space-y-1.5">
           <label class="block text-xs font-bold text-slate-300">Foto Wajah</label>
           <div class="flex items-center gap-3 p-3 rounded-2xl bg-slate-800/70 border border-slate-700">
-            <img id="kioskAbsentPhotoPreview" src="pln-logo.png" alt="Foto Wajah" class="w-16 h-16 rounded-xl object-cover border border-indigo-400/50 bg-slate-900 shrink-0" />
+            <img id="kioskAbsentPhotoPreview" src="assets/img/pln-logo.png" alt="Foto Wajah" class="w-16 h-16 rounded-xl object-cover border border-indigo-400/50 bg-slate-900 shrink-0" />
             <div class="flex-1 min-w-0 space-y-2">
               <div id="kioskAbsentPhotoStatus" class="text-[11px] text-slate-400 truncate">Belum ada foto wajah diambil</div>
               <div class="flex flex-wrap gap-2">
@@ -436,10 +436,10 @@
   </footer>
 
   <!-- Core Scripts -->
-  <script src="xlsx.full.min.js"></script>
-  <script src="excel-export.js?v=8"></script>
-  <script src="face-engine.js?v=8"></script>
-  <script src="ui-dialog.js?v=1"></script>
-  <script src="app.js?v=10"></script>
+  <script src="assets/js/xlsx.full.min.js"></script>
+  <script src="assets/js/excel-export.js?v=8"></script>
+  <script src="assets/js/face-engine.js?v=8"></script>
+  <script src="assets/js/ui-dialog.js?v=1"></script>
+  <script src="assets/js/app.js?v=11"></script>
 </body>
 </html>
