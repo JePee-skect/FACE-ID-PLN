@@ -14,6 +14,77 @@ const DATA_DIR = path.join(ROOT_DIR, 'data');
 const ADMIN_SESSION_DURATION = 8 * 60 * 60 * 1000;
 const adminSessions = new Map();
 
+const PLN_GEOFENCE = {
+  lat: -7.2917,
+  lng: 112.7516,
+  radiusMeters: 200,
+  name: 'PT PLN (Persero) PUSHARLIS Surabaya'
+};
+
+function calculateDistanceMeters(lat1, lng1, lat2, lng2) {
+  const earthRadius = 6371000;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+  return earthRadius * c;
+}
+
+function validateGeofenceLocation(location, settings = {}) {
+  if (settings && settings.geofenceEnabled === false) {
+    return { allowed: true };
+  }
+
+  const targetLat = (settings && typeof settings.geofenceLat === 'number' && Number.isFinite(settings.geofenceLat))
+    ? settings.geofenceLat
+    : PLN_GEOFENCE.lat;
+  const targetLng = (settings && typeof settings.geofenceLng === 'number' && Number.isFinite(settings.geofenceLng))
+    ? settings.geofenceLng
+    : PLN_GEOFENCE.lng;
+  const maxRadius = (settings && typeof settings.geofenceRadiusMeters === 'number' && Number.isFinite(settings.geofenceRadiusMeters))
+    ? settings.geofenceRadiusMeters
+    : PLN_GEOFENCE.radiusMeters;
+
+  if (!location || typeof location !== 'object' || typeof location.lat !== 'number' || typeof location.lng !== 'number') {
+    return {
+      allowed: false,
+      code: 'LOCATION_REQUIRED',
+      maxRadiusMeters: Math.round(maxRadius),
+      error: `Lokasi GPS wajib diaktifkan untuk absensi di ${PLN_GEOFENCE.name}.`
+    };
+  }
+
+  const { lat, lng } = location;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    return {
+      allowed: false,
+      code: 'LOCATION_INVALID',
+      maxRadiusMeters: Math.round(maxRadius),
+      error: 'Koordinat GPS tidak valid.'
+    };
+  }
+
+  const distance = calculateDistanceMeters(lat, lng, targetLat, targetLng);
+  const roundedDistance = Math.round(distance);
+  if (distance > maxRadius) {
+    return {
+      allowed: false,
+      code: 'OUT_OF_RANGE',
+      distanceMeters: roundedDistance,
+      maxRadiusMeters: Math.round(maxRadius),
+      error: `Di luar jangkauan ${PLN_GEOFENCE.name} (${roundedDistance} m dari kantor, maks ${Math.round(maxRadius)} m).`
+    };
+  }
+
+  return {
+    allowed: true,
+    distanceMeters: roundedDistance,
+    maxRadiusMeters: Math.round(maxRadius)
+  };
+}
+
 // Pastikan folder data tersedia
 if (!fs.existsSync(DATA_DIR)) {
   try {
@@ -318,6 +389,18 @@ const server = http.createServer((req, res) => {
       let bestEmployee = null;
       let bestDistance = Infinity;
       let secondDistance = Infinity;
+      const geo = validateGeofenceLocation(payload.location || null, data.settings || {});
+      if (!geo.allowed) {
+        sendJson(res, 403, {
+          success: false,
+          code: geo.code || 'OUT_OF_RANGE',
+          distanceMeters: geo.distanceMeters ?? null,
+          maxRadiusMeters: geo.maxRadiusMeters ?? null,
+          error: geo.error || 'Di luar jangkauan lokasi absensi.'
+        });
+        return;
+      }
+
       const employees = Array.isArray(data.employees) ? data.employees : [];
       for (const employee of employees) {
         const stored = employee && employee.faceDescriptor;
@@ -398,7 +481,7 @@ const server = http.createServer((req, res) => {
           const publicRecordWrite = payload.action === 'add_record'
             && payload.record
             && typeof payload.record === 'object'
-            && Object.keys(payload).every(key => key === 'action' || key === 'record');
+            && Object.keys(payload).every(key => key === 'action' || key === 'record' || key === 'location');
           if (!publicRecordWrite && !isAdminSession(req)) {
             sendJson(res, 401, { success: false, error: 'Autentikasi admin diperlukan.' });
             return;
@@ -406,6 +489,23 @@ const server = http.createServer((req, res) => {
           let current = { employees: [], records: [], settings: { jamMasuk: '07:30', jamMasukJumat: '07:00', jamBukaPulang: '16:00', lockEarlyOut: true } };
           if (fs.existsSync(dbFilePath)) {
             try { current = JSON.parse(fs.readFileSync(dbFilePath, 'utf-8')); } catch(e) {}
+          }
+          if (payload.action === 'add_record' && payload.record && typeof payload.record === 'object') {
+            const recordMode = payload.record.mode || 'IN';
+            if (recordMode !== 'ABSENT') {
+              const loc = payload.location || payload.record.location || null;
+              const geo = validateGeofenceLocation(loc, current.settings || {});
+              if (!geo.allowed) {
+                sendJson(res, 403, {
+                  success: false,
+                  code: geo.code || 'OUT_OF_RANGE',
+                  distanceMeters: geo.distanceMeters ?? null,
+                  maxRadiusMeters: geo.maxRadiusMeters ?? null,
+                  error: geo.error || 'Di luar jangkauan lokasi absensi.'
+                });
+                return;
+              }
+            }
           }
           current = applySyncPayload(current, payload);
           current.last_updated = Date.now();

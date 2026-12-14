@@ -20,6 +20,15 @@ const App = {
   isRefreshingDescriptors: false,
   lastMatchRequestAt: 0,
   pendingMatch: null,
+  geofence: {
+    lat: -7.2917,
+    lng: 112.7516,
+    radiusMeters: 200,
+    name: 'PT PLN (Persero) PUSHARLIS Surabaya'
+  },
+  currentLocation: null,
+  locationError: null,
+  locationWatchId: null,
 
   // Data Pegawai & Riwayat Presensi
   employees: [],
@@ -103,6 +112,7 @@ const App = {
     this.refreshDescriptorsFromPhotos();
     this.loadSettings();
     this.initClock();
+    this.initGeolocation();
     this.initCamera();
     this.renderStats();
     this.renderLogTable();
@@ -126,6 +136,118 @@ const App = {
   },
 
   // Audio Context Unlocker untuk Browser Modern
+  initGeolocation() {
+    this.updateGeofenceUI();
+    if (!navigator.geolocation) {
+      this.locationError = 'Browser tidak mendukung GPS / Geolocation.';
+      this.updateGeofenceUI();
+      return;
+    }
+
+    const onSuccess = (pos) => {
+      this.currentLocation = {
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: Math.round(pos.coords.accuracy || 0),
+        updatedAt: Date.now()
+      };
+      this.locationError = null;
+      this.updateGeofenceUI();
+    };
+
+    const onError = (err) => {
+      this.locationError = err && err.code === 1
+        ? 'Izin lokasi (GPS) ditolak. Aktifkan izin lokasi browser untuk absensi.'
+        : 'Gagal membaca lokasi GPS. Pastikan GPS perangkat aktif.';
+      this.updateGeofenceUI();
+    };
+
+    navigator.geolocation.getCurrentPosition(onSuccess, onError, {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 10000
+    });
+
+    this.locationWatchId = navigator.geolocation.watchPosition(onSuccess, onError, {
+      enableHighAccuracy: true,
+      timeout: 15000,
+      maximumAge: 10000
+    });
+  },
+
+  getDistanceMeters(lat1, lng1, lat2, lng2) {
+    const earthRadius = 6371000;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+      + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+    return earthRadius * c;
+  },
+
+  getGeofenceConfig() {
+    return {
+      enabled: this.settings.geofenceEnabled !== false,
+      lat: typeof this.settings.geofenceLat === 'number' ? this.settings.geofenceLat : this.geofence.lat,
+      lng: typeof this.settings.geofenceLng === 'number' ? this.settings.geofenceLng : this.geofence.lng,
+      radiusMeters: typeof this.settings.geofenceRadiusMeters === 'number'
+        ? this.settings.geofenceRadiusMeters
+        : this.geofence.radiusMeters,
+      name: this.geofence.name
+    };
+  },
+
+  checkLocalGeofence() {
+    const cfg = this.getGeofenceConfig();
+    if (!cfg.enabled) return { allowed: true, distanceMeters: 0, maxRadiusMeters: cfg.radiusMeters };
+    if (!this.currentLocation) {
+      return {
+        allowed: false,
+        code: 'LOCATION_REQUIRED',
+        error: this.locationError || `Lokasi GPS belum terbaca. Aktifkan GPS untuk absen di ${cfg.name}.`
+      };
+    }
+    const distance = Math.round(
+      this.getDistanceMeters(this.currentLocation.lat, this.currentLocation.lng, cfg.lat, cfg.lng)
+    );
+    if (distance > cfg.radiusMeters) {
+      return {
+        allowed: false,
+        code: 'OUT_OF_RANGE',
+        distanceMeters: distance,
+        maxRadiusMeters: cfg.radiusMeters,
+        error: `Di luar jangkauan ${cfg.name} (${distance} m dari kantor, maks ${cfg.radiusMeters} m).`
+      };
+    }
+    return { allowed: true, distanceMeters: distance, maxRadiusMeters: cfg.radiusMeters };
+  },
+
+  updateGeofenceUI() {
+    const el = document.getElementById('geofenceStatusBadge');
+    if (!el) return;
+    const cfg = this.getGeofenceConfig();
+    const mapLink = '<a href="https://share.google/Jc1B64VehoVijWTI3" target="_blank" rel="noopener noreferrer" class="text-[11px] underline text-pln-cyan hover:text-cyan-300 shrink-0">Lihat Lokasi</a>';
+
+    if (!cfg.enabled) {
+      el.className = 'mb-3 px-3.5 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-300 text-xs font-semibold flex items-center justify-between gap-2';
+      el.innerHTML = `<span>📍 Pembatasan lokasi dinonaktifkan admin</span>${mapLink}`;
+      return;
+    }
+
+    const status = this.checkLocalGeofence();
+    if (status.allowed) {
+      el.className = 'mb-3 px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center justify-between gap-2';
+      el.innerHTML = `<span>📍 Dalam Area ${this.escapeHtml(cfg.name)} (${status.distanceMeters} m)</span>${mapLink}`;
+    } else if (status.code === 'OUT_OF_RANGE') {
+      el.className = 'mb-3 px-3.5 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-semibold flex items-center justify-between gap-2';
+      el.innerHTML = `<span>🚫 ${this.escapeHtml(status.error)}</span>${mapLink}`;
+    } else {
+      el.className = 'mb-3 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-semibold flex items-center justify-between gap-2';
+      el.innerHTML = `<span>📡 ${this.escapeHtml(status.error)}</span>${mapLink}`;
+    }
+  },
+
   initAudioUnlock() {
     const unlock = () => {
       if (!this.audioCtx) {
@@ -241,7 +363,11 @@ const App = {
     this.lastLocalMutationAt = Date.now();
     localStorage.setItem('pln_pusharlis_records', JSON.stringify(this.records.map((record) => this.getPublicRecordData(record))));
     if (newRecord) {
-      this.syncToServer({ action: 'add_record', record: newRecord });
+      const payload = { action: 'add_record', record: newRecord };
+      if (this.currentLocation) {
+        payload.location = this.currentLocation;
+      }
+      this.syncToServer(payload);
     }
   },
 
@@ -747,6 +873,16 @@ const App = {
       return;
     }
 
+    const geoCheck = this.checkLocalGeofence();
+    if (!geoCheck.allowed) {
+      this.pendingMatch = null;
+      if (bracket) bracket.className = 'scanner-corners live-warning';
+      if (statusEl) {
+        statusEl.innerHTML = `🚫 <strong class="text-rose-400">Lokasi Ditolak:</strong> ${this.escapeHtml(geoCheck.error)}`;
+      }
+      return;
+    }
+
     if (Date.now() - this.lastMatchRequestAt < 500) return;
     this.lastMatchRequestAt = Date.now();
 
@@ -755,9 +891,21 @@ const App = {
       const response = await fetch('match.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ descriptor: detection.descriptor, descVersion: detection.descVersion })
+        body: JSON.stringify({
+          descriptor: detection.descriptor,
+          descVersion: detection.descVersion,
+          location: this.currentLocation
+        })
       });
       result = await this.readJsonResponse(response, 'match.php');
+      if (response.status === 403 && result && result.error) {
+        this.pendingMatch = null;
+        if (bracket) bracket.className = 'scanner-corners live-warning';
+        if (statusEl) {
+          statusEl.innerHTML = `🚫 <strong class="text-rose-400">Lokasi Ditolak:</strong> ${this.escapeHtml(result.error)}`;
+        }
+        return;
+      }
       if (!response.ok || !result || result.success !== true) {
         throw new Error((result && result.error) || `Status ${response.status}`);
       }
@@ -819,6 +967,12 @@ const App = {
 
   // Manual Trigger: Klik tombol langsung untuk absen instan
   triggerManualNow() {
+    const geoCheck = this.checkLocalGeofence();
+    if (!geoCheck.allowed) {
+      PLNDialog.alert(geoCheck.error, { title: 'Di Luar Jangkauan Lokasi', type: 'warning' });
+      return;
+    }
+
     const video = document.getElementById('scannerVideo');
     if (!video || video.readyState < 2) {
       PLNDialog.alert('Kamera belum siap! Pastikan webcam aktif.', { type: 'warning' });

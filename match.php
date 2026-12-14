@@ -2,6 +2,8 @@
 error_reporting(0);
 @ini_set('display_errors', 0);
 
+require_once __DIR__ . '/geofence.php';
+
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
@@ -56,6 +58,17 @@ if (is_file($dbFile)) {
         respond(500, ['success' => false, 'error' => 'Database biometrik memiliki format tidak valid']);
     }
     $data = $decoded;
+}
+
+$geo = validateGeofenceLocation($payload['location'] ?? null, $data['settings'] ?? []);
+if (!$geo['allowed']) {
+    respond(403, [
+        'success' => false,
+        'code' => $geo['code'] ?? 'OUT_OF_RANGE',
+        'distanceMeters' => $geo['distanceMeters'] ?? null,
+        'maxRadiusMeters' => $geo['maxRadiusMeters'] ?? null,
+        'error' => $geo['error'] ?? 'Di luar jangkauan lokasi absensi.'
+    ]);
 }
 
 $bestEmployee = null;

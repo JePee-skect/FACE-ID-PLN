@@ -11,6 +11,8 @@ error_reporting(0);
 @ini_set('memory_limit', '256M');
 @ini_set('max_execution_time', '180');
 
+require_once __DIR__ . '/geofence.php';
+
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
@@ -308,7 +310,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $publicRecordWrite = ($payload['action'] ?? '') === 'add_record'
         && isset($payload['record'])
         && is_array($payload['record'])
-        && count(array_diff(array_keys($payload), ['action', 'record'])) === 0;
+        && count(array_diff(array_keys($payload), ['action', 'record', 'location'])) === 0;
     if (!$publicRecordWrite) {
         session_start();
         $isAdmin = !empty($_SESSION['admin_authenticated'])
@@ -318,6 +320,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             http_response_code(401);
             echo json_encode(['success' => false, 'error' => 'Autentikasi admin diperlukan.']);
             exit;
+        }
+    }
+
+    if (($payload['action'] ?? '') === 'add_record' && isset($payload['record']) && is_array($payload['record'])) {
+        $recordMode = $payload['record']['mode'] ?? 'IN';
+        if ($recordMode !== 'ABSENT') {
+            $currentDb = loadDatabase($dbFile);
+            $loc = $payload['location'] ?? ($payload['record']['location'] ?? null);
+            $geo = validateGeofenceLocation($loc, $currentDb['settings'] ?? []);
+            if (!$geo['allowed']) {
+                http_response_code(403);
+                echo json_encode([
+                    'success' => false,
+                    'code' => $geo['code'] ?? 'OUT_OF_RANGE',
+                    'distanceMeters' => $geo['distanceMeters'] ?? null,
+                    'maxRadiusMeters' => $geo['maxRadiusMeters'] ?? null,
+                    'error' => $geo['error'] ?? 'Di luar jangkauan lokasi absensi.'
+                ]);
+                exit;
+            }
         }
     }
 
