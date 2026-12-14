@@ -161,7 +161,7 @@ class FaceEngine {
 
     if (this.lastFaceCenter) {
       const distMoved = Math.hypot(cx - this.lastFaceCenter.x, cy - this.lastFaceCenter.y);
-      if (distMoved > box.width * 0.6) {
+      if (distMoved > box.width * 0.4) {
         this.cachedNeuralDescriptor = null;
       }
     }
@@ -212,8 +212,8 @@ class FaceEngine {
     this.neuralCtx.drawImage(video, 0, 0, tw, th);
 
     const options = new this.faceApiInstance.TinyFaceDetectorOptions({
-      inputSize: 224,
-      scoreThreshold: 0.30
+      inputSize: 320,
+      scoreThreshold: 0.45
     });
 
     this.faceApiInstance
@@ -221,7 +221,14 @@ class FaceEngine {
       .withFaceLandmarks(true)
       .withFaceDescriptor()
       .then((res) => {
-        if (res && res.descriptor && res.descriptor.length === 128) {
+        if (
+          res &&
+          res.detection &&
+          res.detection.box &&
+          this.validateFaceGeometry(res.detection.box, tw, th) &&
+          res.descriptor &&
+          res.descriptor.length === 128
+        ) {
           this.cachedNeuralDescriptor = Array.from(res.descriptor);
           this.lastNeuralExtractAt = Date.now();
         }
@@ -255,9 +262,8 @@ class FaceEngine {
       c.getContext('2d').drawImage(source, 0, 0, tw, th);
 
       const configs = [
-        { inputSize: 320, scoreThreshold: 0.25 },
-        { inputSize: 416, scoreThreshold: 0.15 },
-        { inputSize: 224, scoreThreshold: 0.10 }
+        { inputSize: 320, scoreThreshold: 0.40 },
+        { inputSize: 416, scoreThreshold: 0.30 }
       ];
 
       for (const cfg of configs) {
@@ -285,7 +291,7 @@ class FaceEngine {
 
   // Pencocokan Biometrik Presisi Tinggi dengan Euclidean Distance (ResNet-34 128-D)
   // Memastikan Javier tidak akan pernah tertukar dengan Syifa meskipun latar belakang & cahaya sama
-  findBestMatch(currentDesc, employees, threshold = 0.48, currentDescVersion = 5) {
+  findBestMatch(currentDesc, employees, threshold = 0.41, currentDescVersion = 5) {
     // Tolak pencocokan jika descriptor bukan Neural v5 128-D
     if (!currentDesc || currentDescVersion < 5 || currentDesc.length !== 128) return null;
     if (!employees || employees.length === 0) return null;
@@ -329,15 +335,15 @@ class FaceEngine {
       const second = candidates[1];
       const margin = second.distance - best.distance;
 
-      // Jika jarak kandidat #1 dan #2 terlalu mepet (< 0.06) dan jarak > 0.36, tolak agar tidak salah nama
-      if (margin < 0.06 && best.distance > 0.36) {
+      // Jika jarak kandidat #1 dan #2 terlalu mepet (< 0.08) dan jarak > 0.34, tolak agar tidak salah nama
+      if (margin < 0.08 && best.distance > 0.34) {
         return null;
       }
     }
 
     if (best.distance <= threshold) {
-      // Konversi distance (0.15 - 0.48) menjadi persentase keyakinan (75% - 99%)
-      const confidence = Math.max(75, Math.min(99, Math.round((1.20 - best.distance) * 100)));
+      // Konversi distance (0.15 - 0.41) menjadi persentase keyakinan (74% - 99%)
+      const confidence = Math.max(70, Math.min(99, Math.round((1.15 - best.distance) * 100)));
       return {
         employee: best.employee,
         confidence,

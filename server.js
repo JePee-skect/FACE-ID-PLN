@@ -338,8 +338,8 @@ const server = http.createServer((req, res) => {
         }
       }
 
-      const isUnambiguous = bestDistance <= 0.36 || secondDistance === Infinity || secondDistance - bestDistance >= 0.06;
-      if (!bestEmployee || bestDistance > 0.48 || !isUnambiguous) {
+      const isUnambiguous = bestDistance <= 0.34 || secondDistance === Infinity || secondDistance - bestDistance >= 0.08;
+      if (!bestEmployee || bestDistance > 0.41 || !isUnambiguous) {
         sendJson(res, 200, { success: true, match: null });
         return;
       }
@@ -353,7 +353,7 @@ const server = http.createServer((req, res) => {
             department: bestEmployee.department || 'PLN PUSHARLIS',
             position: bestEmployee.position || ''
           },
-          confidence: Math.max(75, Math.min(99, Math.round((1.20 - bestDistance) * 100)))
+          confidence: Math.max(70, Math.min(99, Math.round((1.15 - bestDistance) * 100)))
         }
       });
     });

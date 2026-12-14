@@ -94,8 +94,8 @@ foreach ($employees as $employee) {
     }
 }
 
-$isUnambiguous = $bestDistance <= 0.36 || $secondDistance === INF || $secondDistance - $bestDistance >= 0.06;
-if ($bestEmployee === null || $bestDistance > 0.48 || !$isUnambiguous) {
+$isUnambiguous = $bestDistance <= 0.34 || $secondDistance === INF || $secondDistance - $bestDistance >= 0.08;
+if ($bestEmployee === null || $bestDistance > 0.41 || !$isUnambiguous) {
     respond(200, ['success' => true, 'match' => null]);
 }
 
@@ -108,6 +108,6 @@ respond(200, [
             'department' => $bestEmployee['department'] ?? 'PLN PUSHARLIS',
             'position' => $bestEmployee['position'] ?? ''
         ],
-        'confidence' => max(75, min(99, (int)round((1.20 - $bestDistance) * 100)))
+        'confidence' => max(70, min(99, (int)round((1.15 - $bestDistance) * 100)))
     ]
 ]);

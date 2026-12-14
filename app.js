@@ -19,6 +19,7 @@ const App = {
   lastLocalMutationAt: 0,
   isRefreshingDescriptors: false,
   lastMatchRequestAt: 0,
+  pendingMatch: null,
 
   // Data Pegawai & Riwayat Presensi
   employees: [],
@@ -768,12 +769,32 @@ const App = {
 
     if (this.scanCooldown) return;
     if (result.match) {
+      const matchedEmp = result.match.employee;
+      const now = Date.now();
+      const isSamePending =
+        this.pendingMatch &&
+        this.pendingMatch.nip === matchedEmp.nip &&
+        now - this.pendingMatch.lastAt < 2500;
+
+      const count = isSamePending ? this.pendingMatch.count + 1 : 1;
+      this.pendingMatch = { nip: matchedEmp.nip, count, lastAt: now };
+
+      if (count < 2) {
+        if (bracket) bracket.className = 'scanner-corners';
+        if (statusEl) {
+          statusEl.innerHTML = `🟡 Memverifikasi biometrik: <strong class="text-cyan-300">${this.escapeHtml(matchedEmp.name)}</strong>...`;
+        }
+        return;
+      }
+
+      this.pendingMatch = null;
       if (bracket) bracket.className = 'scanner-corners matched-bracket';
       if (statusEl) {
-        statusEl.innerHTML = `🟢 Terverifikasi (Wajah Asli): <strong class="text-emerald-400">${this.escapeHtml(result.match.employee.name)}</strong> (${this.escapeHtml(result.match.confidence)}%)`;
+        statusEl.innerHTML = `🟢 Terverifikasi (Wajah Asli): <strong class="text-emerald-400">${this.escapeHtml(matchedEmp.name)}</strong> (${this.escapeHtml(result.match.confidence)}%)`;
       }
-      this.recordAttendance(result.match.employee, result.match.confidence, video);
+      this.recordAttendance(matchedEmp, result.match.confidence, video);
     } else {
+      this.pendingMatch = null;
       if (bracket) bracket.className = 'scanner-corners';
       if (statusEl) {
         statusEl.innerHTML = this.employees.length === 0
@@ -784,6 +805,7 @@ const App = {
   },
 
   handleNoFace() {
+    this.pendingMatch = null;
     const statusEl = document.getElementById('scannerStatusText');
     const bracket = document.getElementById('scannerBrackets');
     if (bracket) bracket.className = 'scanner-corners';
