@@ -788,9 +788,11 @@ const App = {
       }
 
       this.pendingMatch = null;
+      const empNo = this.getEmployeeOrderNumber(matchedEmp);
+      const noPrefix = empNo ? `No. ${empNo} • ` : '';
       if (bracket) bracket.className = 'scanner-corners matched-bracket';
       if (statusEl) {
-        statusEl.innerHTML = `🟢 Terverifikasi (Wajah Asli): <strong class="text-emerald-400">${this.escapeHtml(matchedEmp.name)}</strong> (${this.escapeHtml(result.match.confidence)}%)`;
+        statusEl.innerHTML = `🟢 Terverifikasi (Wajah Asli): <strong class="text-emerald-400">${noPrefix}${this.escapeHtml(matchedEmp.name)}</strong> (${this.escapeHtml(result.match.confidence)}%)`;
       }
       this.recordAttendance(matchedEmp, result.match.confidence, video);
     } else {
@@ -898,8 +900,11 @@ const App = {
     const isLate = this.mode === 'IN' && currentMinutes > inLimitMinutes;
     const status = this.mode === 'IN' ? (isLate ? 'Terlambat' : 'Tepat Waktu') : 'Selesai Bertugas';
 
+    const empNo = this.getEmployeeOrderNumber(emp);
+
     const newRecord = {
       id: 'pln-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+      empNo,
       nip: emp.nip,
       name: emp.name,
       department: emp.department || 'PLN PUSHARLIS',
@@ -918,9 +923,10 @@ const App = {
     this.playChime();
     this.triggerConfetti();
 
+    const empNoSpeech = empNo ? `Pegawai nomor ${empNo}, ` : '';
     const voiceMsg = this.mode === 'IN'
-      ? `Presensi masuk berhasil. Selamat bertugas di PLN Pusharlis, ${emp.name}.`
-      : `Presensi pulang berhasil. Terima kasih atas dedikasinya hari ini, ${emp.name}. Hati-hati di jalan.`;
+      ? `${empNoSpeech}${emp.name}, telah masuk.`
+      : `${empNoSpeech}${emp.name}, telah keluar.`;
     this.speak(voiceMsg);
 
     // Show Popup Modal
@@ -935,6 +941,14 @@ const App = {
     }, 5000);
   },
 
+  getEmployeeOrderNumber(emp) {
+    if (!emp || !Array.isArray(this.employees)) return null;
+    const idx = this.employees.findIndex(
+      (e) => (emp.nip && e.nip === emp.nip) || (emp.name && e.name === emp.name)
+    );
+    return idx >= 0 ? idx + 1 : null;
+  },
+
   showSuccessModal(rec) {
     const modal = document.getElementById('modalSuccess');
     if (!modal) return;
@@ -942,6 +956,16 @@ const App = {
     const photoEl = document.getElementById('mPhoto');
     if (photoEl) photoEl.src = rec.snapshot || 'pln-logo.png';
     document.getElementById('mName').textContent = rec.name;
+    const empNo = rec.empNo || this.getEmployeeOrderNumber(rec);
+    const empNoEl = document.getElementById('mEmpNo');
+    if (empNoEl) {
+      if (empNo) {
+        empNoEl.textContent = `Pegawai No. ${empNo}`;
+        empNoEl.classList.remove('hidden');
+      } else {
+        empNoEl.classList.add('hidden');
+      }
+    }
     document.getElementById('mNip').textContent = `NIP: ${rec.nip} • ${rec.department || 'PLN PUSHARLIS'}`;
 
     const formattedTime = String(rec.time || '').replace(/\./g, ':');
