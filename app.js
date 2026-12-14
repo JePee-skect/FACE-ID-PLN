@@ -854,7 +854,9 @@ const App = {
       const openTime = this.settings.jamBukaPulang || '16:00';
       this.showEarlyOutModal(emp, openTime, timeStr);
       this.playWarning();
-      const voiceWarn = `Perhatian, ${emp.name}. Jam kerja belum selesai. Absensi kepulangan baru dibuka pukul ${openTime} WIB.`;
+      const empNo = this.getEmployeeOrderNumber(emp);
+      const empNoSpeech = empNo ? `Pegawai nomor ${empNo}, ` : '';
+      const voiceWarn = `Perhatian, ${empNoSpeech}${emp.name}. Jam kerja belum selesai. Absensi kepulangan baru dibuka pukul ${openTime} WIB.`;
       this.speak(voiceWarn);
 
       const statusEl = document.getElementById('scannerStatusText');
@@ -879,7 +881,9 @@ const App = {
         this.warnedKeys.add(warnKey);
         this.showWarningModal(emp, alreadyDone);
         this.playWarning();
-        const voiceWarn = `Perhatian, ${emp.name} sudah melakukan presensi ${modeLabel} hari ini.`;
+        const empNo = this.getEmployeeOrderNumber(emp);
+        const empNoSpeech = empNo ? `Pegawai nomor ${empNo}, ` : '';
+        const voiceWarn = `Perhatian, ${empNoSpeech}${emp.name} sudah melakukan presensi ${modeLabel} hari ini.`;
         this.speak(voiceWarn);
       } else {
         // Jika sudah diperingatkan 1 kali, selanjutnya cukup update status bar (tidak spam popup)
@@ -1272,6 +1276,17 @@ const App = {
     const nameEl = document.getElementById('wName');
     if (nameEl) nameEl.textContent = emp.name;
 
+    const empNo = this.getEmployeeOrderNumber(emp);
+    const empNoEl = document.getElementById('wEmpNo');
+    if (empNoEl) {
+      if (empNo) {
+        empNoEl.textContent = `Pegawai No. ${empNo}`;
+        empNoEl.classList.remove('hidden');
+      } else {
+        empNoEl.classList.add('hidden');
+      }
+    }
+
     const nipEl = document.getElementById('wNip');
     if (nipEl) nipEl.textContent = `NIP: ${emp.nip} • ${emp.department || 'PLN PUSHARLIS'}`;
 
@@ -1302,6 +1317,17 @@ const App = {
 
     const nameEl = document.getElementById('wName');
     if (nameEl) nameEl.textContent = emp.name;
+
+    const empNo = this.getEmployeeOrderNumber(emp);
+    const empNoEl = document.getElementById('wEmpNo');
+    if (empNoEl) {
+      if (empNo) {
+        empNoEl.textContent = `Pegawai No. ${empNo}`;
+        empNoEl.classList.remove('hidden');
+      } else {
+        empNoEl.classList.add('hidden');
+      }
+    }
 
     const nipEl = document.getElementById('wNip');
     if (nipEl) nipEl.textContent = `NIP: ${emp.nip} • ${emp.department || 'PLN PUSHARLIS'}`;
